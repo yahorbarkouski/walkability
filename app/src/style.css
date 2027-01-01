@@ -136,13 +136,75 @@ a,
   gap: 16px;
 }
 
-#back select {
-  margin-left: -4px;
-  border: 0;
+/* The list of cities opens from the city's name in the heading */
+
+h1 {
+  anchor-name: --title;
+}
+
+.city::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 0 9px;
+  border: solid;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+  translate: 0 -3px;
+  transition: rotate 150ms, translate 150ms;
+}
+
+h1:has(~ #cities:popover-open) .city::after {
+  rotate: 225deg;
+  translate: 0 1px;
+}
+
+#cities {
+  --inside: 16px;
+  position-anchor: --title;
+  position-area: bottom center;
+  width: calc(100% + 2 * var(--inside));
+  max-height: calc(100% - 24px);
+  margin: 8px calc(-1 * var(--inside)) 0;
+  padding: 8px 0;
+  overflow-y: auto;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
   background: var(--page);
-  font: inherit;
-  color: var(--link);
-  cursor: pointer;
+  color: inherit;
+  opacity: 0;
+  translate: 0 -4px;
+  transition: opacity 150ms, translate 150ms, display 150ms allow-discrete, overlay 150ms allow-discrete;
+}
+
+#cities:popover-open {
+  opacity: 1;
+  translate: 0;
+}
+
+@starting-style {
+  #cities:popover-open {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+/* A click that closes the list would also pick a house */
+body:has(#cities:popover-open) #map {
+  pointer-events: none;
+}
+
+#cities li {
+  padding: 5px var(--inside);
+}
+
+#cities li:hover {
+  background: color-mix(in oklab, var(--ink) 6%, transparent);
+}
+
+#cities [aria-current] {
+  color: var(--ink);
 }
 
 /* Somebody on the way home */
@@ -202,7 +264,7 @@ a,
 }
 
 /* The whole row can be clicked. */
-.rows .link::after {
+.rows :is(a, .link)::after {
   content: "";
   position: absolute;
   inset: 0;

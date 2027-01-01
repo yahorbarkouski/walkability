@@ -573,15 +573,32 @@ function whereYouAre() {
 function front() {
   turn++;
   $("main").className = "";
-  const other = h("select", { ariaLabel: "City", onchange: () => location.assign(`/${other.value}`) }, ...cities.toSorted((a, b) => a.name.localeCompare(b.name)).map((c) => h("option", { value: c.id, selected: c === city }, c.name)));
-  $("#back").replaceChildren(other);
+  $("#back").replaceChildren();
   unmark();
   clearStage();
   turnTo(
     `Walking in ${about.city}`,
     h("p", {}, "See how hard the walk home is before you book or rent a place."),
     h("p", {}, "Hills, stairs, rough roads and missing pavements all count. Here is ", link("how it is measured", () => go("how")), "."),
+    cityList(),
   );
+  $("h1").replaceChildren("Walking in ", h("button", { type: "button", className: "link city", popoverTargetElement: $("#cities") }, about.city));
+}
+
+/** Opens from the city's name in the heading. Arrows and first letters move through it. */
+function cityList() {
+  const all = cities.toSorted((a, b) => a.name.localeCompare(b.name));
+  const links = all.map((c) => h("a", { href: `/${c.id}`, autofocus: c === city, ariaCurrent: c === city ? "page" : null }, c.name));
+  const onkeydown = (event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const now = links.findIndex((l) => l === document.activeElement);
+    const others = [...links.slice(now + 1), ...links.slice(0, now)];
+    const next = { ArrowDown: others[0], ArrowUp: others.at(-1) }[event.key] ?? others.find((l) => l.textContent.toLowerCase().startsWith(event.key.toLowerCase()));
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
+  return h("ul", { id: "cities", className: "rows", popover: "auto", ariaLabel: "Cities", onkeydown }, ...all.map((c, i) => h("li", {}, links[i], shares(c.shares))));
 }
 
 const numbered = (...items: string[]) => h("ol", { className: "rows" }, ...items.map((text, i) => h("li", {}, h("span", { className: "number" }, String(i + 1)), h("p", {}, text))));

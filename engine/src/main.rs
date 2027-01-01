@@ -41,7 +41,7 @@ fn main() -> Result<()> {
     let listed: Vec<_> = built
         .map(|city| {
             let about: serde_json::Value = serde_json::from_slice(&fs::read(maps.join(city).join("about.json"))?)?;
-            Ok(json!({ "id": city, "name": about["city"] }))
+            Ok(json!({ "id": city, "name": about["city"], "shares": about["shares"] }))
         })
         .collect::<Result<_>>()?;
     Ok(fs::write(maps.join("cities.json"), json!(listed).to_string())?)
@@ -90,6 +90,7 @@ fn build(root: &Path, city: &str) -> Result<()> {
     let homes = homes(&graph, &near, &files, &trips, &extract, &routes, &config);
     done(&format!("scored {} buildings", homes.len()));
     let areas = areas(&homes, &extract, &config);
+    let all: Vec<f32> = homes.iter().map(|h| h.hardness).collect();
     let start = config.city.start.unwrap_or_else(|| start(&extract, &config));
     shapes.extend(homes.into_iter().flat_map(|h| [h.dot, h.outline]));
     let layers = ["dots", "homes", "streets"].map(|id| json!({ "id": id, "fields": {} }));
@@ -101,7 +102,7 @@ fn build(root: &Path, city: &str) -> Result<()> {
         "city": config.city.name, "bbox": config.city.bbox,
         "longestRoundTrip": config.walking.longest_round_trip, "slopeOver": config.heights.slope_over_m,
         "destinations": config.destinations, "classes": config.classes,
-        "areas": areas, "start": start,
+        "areas": areas, "shares": shares(&all, &config), "start": start,
         "relief": relief(&files, &config, &out.join("relief.bin"))?,
     });
     fs::write(out.join("about.json"), about.to_string())?;

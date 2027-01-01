@@ -14,8 +14,8 @@ export type About = {
 };
 export type Position = [lon: number, lat: number];
 
-/** The first city opens when the address names none. */
-export const cities: { id: string; name: string }[] = await (await fetch("/map/cities.json")).json();
+/** The first city opens when the address names none. Shares are of its houses in each class. */
+export const cities: { id: string; name: string; shares: number[] }[] = await (await fetch("/map/cities.json")).json();
 export const city = cities.find((c) => c.id === location.pathname.split("/")[1]) ?? cities[0]!;
 export const file = (name: string) => `/map/${city.id}/${name}`;
 export const about: About = await (await fetch(file("about.json"))).json();
