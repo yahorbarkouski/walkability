@@ -1,0 +1,3 @@
+name = "Edinburgh"
+bbox = [-3.28, 55.9, -3.1, 55.99]
+streets_url = "https://download.bbbike.org/osm/bbbike/Edinburgh/Edinburgh.osm.pbf"

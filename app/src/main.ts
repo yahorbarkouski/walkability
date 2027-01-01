@@ -1,26 +1,37 @@
-import { addProtocol, Map, Marker, setWorkerUrl, type GeoJSONSource, type MapGeoJSONFeature, type PointLike } from "maplibre-gl";
+import { addProtocol, Map, Marker, Point, setWorkerUrl, type FilterSpecification, type GeoJSONFeature, type GeoJSONSource, type MapGeoJSONFeature, type PointLike } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { Protocol } from "pmtiles";
-import { about, cities, city, classIn, colorOf, file, labelOf, type Home, type Position } from "./about";
+import { about, cities, city, classIn, colorOf, file, labelOf, type Position } from "./about";
+import { addControls, choseFlat } from "./controls";
 import { $, h, link, swatch } from "./dom";
-import { hideHill, showWalk } from "./hill";
+import { heightPicture, loadGround } from "./ground";
 import { loadStreets, positionIn, type Match } from "./search";
 import "./style.css";
-import { HOUSE_ZOOM, mapStyle, opacities, type Look, type Own, type Shapes } from "./style";
-import { harderWay, nodeNear, stretches, wayHome, type Spot } from "./walk";
+import { HOUSE_ZOOM, mapStyle, onlyPicked, opacities, type Look, type Own, type Shapes } from "./style";
+import { harderWay, paces, stretches, wayHome, type Spot } from "./walk";
 
 type Properties = Record<string, string | number | boolean | undefined>;
 type Saved = { title: string; at: Position; level: number };
 
 const HIT_PIXELS = 6;
-const NEAR_PIXELS = 40;
+const LINE_PIXELS = 4; // this close to a street, the street is meant and not the house behind it
+const ON_LINE_METRES = 0.5;
+const AT_METRES = 5;
+const NAMED_METRES = 100;
 const NEAR_HOUSE_METRES = 60;
 const SAME_HOUSE_METRES = 15; // an address often sits at the gate or on the wall
 const FLOOR_METRES = 3;
 const NOTICED_METRES = 5; // a smaller climb on a trip is called flat
 const CLOSE_ZOOM = 16;
-const AREA_ZOOM = 14.6;
+const OWN_SOURCES = ["walk", "relief"];
+const PACE_METRES = 20; // between the dots that show a walk
+const PICK_ZOOM = 15; // close enough to see single houses and streets
+const AREA_ZOOM = 15.2;
+const CITY_ZOOM = { wide: 12.8, phone: 11.8 };
+const PHONE_PIXELS = 700;
+const TILT = 62;
+const HILL_METRES = { place: 1200, city: 4000 }; // how far around to look for the hill
 
 const streets = loadStreets(file("search.json"));
 const night = matchMedia("(prefers-color-scheme: dark)");
@@ -32,30 +43,43 @@ const address = () => new URLSearchParams(location.search);
 
 // Map
 
-const look: Look = { night: night.matches, picked: new Set(), quiet: false };
+const look: Look = { night: night.matches, picked: new Set() };
 const own: Own = { chosen: empty, route: empty, places: empty, saved: empty };
 const linked = address().get("at");
 /** The page was opened from a link to a place, which says nothing about how to look at the map. */
 let arriving = Boolean(linked) && !location.hash;
 
+const [west, south, east, north] = about.start;
+const CITY_VIEW = { center: [(west + east) / 2, (south + north) / 2] as Position, zoom: innerWidth < PHONE_PIXELS ? CITY_ZOOM.phone : CITY_ZOOM.wide };
+/** Nothing in the address says where to look. */
+const fresh = !linked && !location.hash;
 setWorkerUrl(workerUrl);
 addProtocol("pmtiles", new Protocol().tile);
+const ground = loadGround();
+addProtocol("relief", async ({ url }) => {
+  const tile = url.slice("relief://".length).split("/").map(Number) as [number, number, number];
+  return { data: await heightPicture(await ground, tile) };
+});
 const map = new Map({
   container: "map",
   style: mapStyle(look, own),
-  ...(linked ? { center: fromText(linked), zoom: CLOSE_ZOOM } : { bounds: about.start }),
+  ...(linked ? { center: fromText(linked), zoom: CLOSE_ZOOM, pitch: choseFlat() ? 0 : TILT } : choseFlat() ? CITY_VIEW : { bounds: about.start }),
   maxBounds: [about.bbox[0] - 0.15, about.bbox[1] - 0.1, about.bbox[2] + 0.15, about.bbox[3] + 0.1],
   minZoom: 10.5,
   hash: true,
   attributionControl: false,
-  dragRotate: false,
-  pitchWithRotate: false,
+  maxPitch: 66, // from lower down, a hill in front throws the map to another place when it is turned
+  boxZoom: false, // Shift has another use, see controls.ts
+  zoomLevelsToOverscale: undefined, // otherwise it downloads the same piece of the map again for every small square when zoomed in
 });
-map.touchZoomRotate.disableRotation();
-$("#zoom").append(
-  h("button", { type: "button", ariaLabel: "Zoom out", onclick: () => map.zoomOut() }, "−"),
-  h("button", { type: "button", ariaLabel: "Zoom in", onclick: () => map.zoomIn() }, "+"),
-);
+const turnedByHand = addControls(map, $("#controls"), () => void rise());
+/** Tilted and facing one way, until the visitor turns or tilts the map. From then on it keeps their view. */
+const facing = (bearing: number) => (turnedByHand() ? {} : { pitch: TILT, bearing });
+if (!choseFlat() && map.getPitch() === 0) {
+  let moved = false;
+  map.once("movestart", () => (moved = true));
+  void ready().then(() => map.getPitch() === 0 && void (fresh && !moved ? seeCity("easeTo", 3200) : rise()));
+}
 night.addEventListener("change", () => {
   look.night = night.matches;
   map.setStyle(mapStyle(look, own));
@@ -72,156 +96,231 @@ function show(id: keyof Own, data: Shapes) {
 }
 
 function restyle() {
-  if (map.getLayer("streets")) for (const [layer, property, value] of opacities(look)) map.setPaintProperty(layer, property as "line-opacity", value);
+  if (!map.getLayer("streets")) return;
+  for (const [layer, property, value] of opacities(look)) map.setPaintProperty(layer, property as "line-opacity", value);
+  map.setFilter("blocks", onlyPicked(look));
 }
 
-function quiet(on: boolean) {
-  if (look.quiet === on) return;
-  look.quiet = on;
-  restyle();
+/** Waits until the map rests and our own part of it is here. The background comes from another site, and may be slow or missing. */
+async function ready() {
+  if (map.isMoving()) await map.once("moveend");
+  do {
+    map.triggerRepaint();
+    await map.once("render");
+  } while (!OWN_SOURCES.every((id) => map.getSource(id) && map.isSourceLoaded(id)));
 }
 
-/** Moves close enough to see streets around a point, unless they are on the screen already. Tells whether it moved. */
-async function bringIntoView(at: Position) {
+const isOnScreen = (at: Position) => {
   const { x, y } = map.project(at);
   const { clientWidth, clientHeight } = map.getContainer();
-  const seen = map.getZoom() >= HOUSE_ZOOM && x > 0 && y > 0 && x < clientWidth && y < clientHeight;
-  if (!seen) map.flyTo({ center: at, zoom: Math.max(map.getZoom(), CLOSE_ZOOM), duration: calm.matches ? 0 : 900 });
-  if (!seen || !map.loaded()) await map.once("idle");
-  return !seen;
+  return x > 0 && y > 0 && x < clientWidth && y < clientHeight;
+};
+
+/** Leaves the map alone when a place is on the screen, close enough to tell about single houses. Otherwise goes there. */
+async function bringIntoView(at: Position) {
+  const onScreen = isOnScreen(at);
+  if (onScreen && map.getZoom() >= HOUSE_ZOOM) {
+    await ready();
+    // Far from the viewer, a tilted map is too coarse.
+    if (nearest(at, NEAR_HOUSE_METRES, hasTrips)) return;
+  }
+  map[onScreen ? "easeTo" : "flyTo"]({ center: at, zoom: Math.max(map.getZoom(), PICK_ZOOM), duration: calm.matches ? 0 : 900 });
+  await ready();
 }
 
-const pixelsFor = (metres: number, at: Position) => (metres * 512 * 2 ** map.getZoom()) / (40_075_017 * Math.cos((at[1] * Math.PI) / 180));
+type Kind = "streets" | "homes";
+type Shape = GeoJSONFeature["geometry"];
+type Found = { feature: GeoJSONFeature; kind: Kind | "dots"; at: Position };
 
-type Found = { feature: MapGeoJSONFeature; at: Position };
-
-function linesOf(shape: MapGeoJSONFeature["geometry"]): Position[][] {
+function linesOf(shape: Shape): Position[][] {
   if (shape.type === "LineString") return [shape.coordinates as Position[]];
   if (shape.type === "MultiLineString" || shape.type === "Polygon") return shape.coordinates as Position[][];
   return shape.type === "MultiPolygon" ? (shape.coordinates.flat() as Position[][]) : [];
 }
 
-/** The house or street closest to a point of the map, and its own point closest to it. */
-function nearest(to: Position, pixels: number, wanted = (_: Properties) => true, layers = ["streets", "homes"]): Found | undefined {
-  if (!layers.every((layer) => map.getLayer(layer))) return;
-  const { x, y } = map.project(to);
-  const inside = map.queryRenderedFeatures([x, y], { layers }).find((f) => f.layer.id === "homes" && wanted(f.properties));
-  const box: [PointLike, PointLike] = [[x - pixels, y - pixels], [x + pixels, y + pixels]];
-  let found: MapGeoJSONFeature | undefined;
-  let closest = pixels;
-  let touched: [number, number] = [x, y];
-  for (const feature of map.queryRenderedFeatures(box, { layers })) {
-    if (!wanted(feature.properties)) continue;
-    const lines = linesOf(feature.geometry);
-    for (const points of lines.map((l) => l.map((c) => map.project(c)))) {
-      for (let i = 1; i < points.length; i++) {
-        const [a, b] = [points[i - 1]!, points[i]!];
-        const [dx, dy] = [b.x - a.x, b.y - a.y];
-        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-        const [px, py] = [a.x + t * dx, a.y + t * dy];
-        const away = Math.hypot(px - x, py - y);
-        if (away < closest) [closest, found, touched] = [away, feature, [px, py]];
-      }
+/** The point of a shape's lines closest to a place, measured on a plane such as the screen or the ground around that place. */
+function closestOn(shape: Shape, to: Point, plane: (at: Position) => Point): { at: Position; away: number } {
+  let best = { at: [0, 0] as Position, away: Infinity };
+  for (const line of linesOf(shape)) {
+    const points = line.map(plane);
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1]!, points[i]!];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const t = Math.max(0, Math.min(1, ((to.x - a.x) * dx + (to.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      const away = Math.hypot(a.x + t * dx - to.x, a.y + t * dy - to.y);
+      const [from, next] = [line[i - 1]!, line[i]!];
+      if (away < best.away) best = { at: [from[0] + t * (next[0] - from[0]), from[1] + t * (next[1] - from[1])], away };
     }
   }
-  if (inside && closest > 4) return { feature: inside, at: to };
-  return found && { feature: found, at: map.unproject(touched).toArray() as Position };
+  return best;
+}
+
+/** Where the walls of a house cross the line of latitude through a place, from west to east. */
+const wallsAt = (shape: Shape, lat: number) =>
+  linesOf(shape)
+    .flatMap((line) => line.slice(1).flatMap((b, i) => (line[i]![1] > lat !== b[1] > lat ? [line[i]![0] + ((lat - line[i]![1]) * (b[0] - line[i]![0])) / (b[1] - line[i]![1])] : [])))
+    .sort((a, b) => a - b);
+
+const isInside = (shape: Shape, [lon, lat]: Position) => wallsAt(shape, lat).filter((wall) => wall < lon).length % 2 === 1;
+
+/** A point inside a house: halfway between its south and north ends, in the middle of the widest part there. */
+function insideOf(shape: Shape): Position {
+  const lats = linesOf(shape).flat().map((c) => c[1]);
+  const lat = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const walls = wallsAt(shape, lat);
+  let [west, east] = [walls[0]!, walls[1]!];
+  for (let i = 2; i < walls.length; i += 2) if (walls[i + 1]! - walls[i]! > east - west) [west, east] = [walls[i]!, walls[i + 1]!];
+  return [(west + east) / 2, lat];
+}
+
+/** The house or street drawn under a point of the screen. */
+function drawnAt(to: Position): Found | undefined {
+  const layers = ["streets", "blocks"];
+  if (!layers.every((layer) => map.getLayer(layer))) return;
+  const spot = map.project(to);
+  const box: [PointLike, PointLike] = [[spot.x - HIT_PIXELS, spot.y - HIT_PIXELS], [spot.x + HIT_PIXELS, spot.y + HIT_PIXELS]];
+  const house = map.queryRenderedFeatures(spot, { layers }).find((f) => f.layer.id !== "streets");
+  const [line] = map
+    .queryRenderedFeatures(box, { layers })
+    .map((feature) => ({ feature, kind: (feature.layer.id === "streets" ? "streets" : "homes") as Kind, ...closestOn(feature.geometry, spot, (c) => map.project(c)) }))
+    .sort((a, b) => a.away - b.away);
+  if (house && !(line && line.away <= LINE_PIXELS)) return { feature: house, kind: "homes", at: insideOf(house.geometry) };
+  if (!line || line.away > HIT_PIXELS) return;
+  return line.kind === "homes" ? { ...line, at: insideOf(line.feature.geometry) } : line;
+}
+
+/** The house or street closest to a point on the ground. Hills and houses in front of it make no difference. */
+function nearest(to: Position, metres: number, wanted = (_: Properties) => true, kinds: Kind[] = ["streets", "homes"]): Found | undefined {
+  if (!map.getSource("walk")) return;
+  const north = 111_320;
+  const east = north * Math.cos((to[1] * Math.PI) / 180);
+  const ground = ([lon, lat]: Position) => new Point((lon - to[0]) * east, (lat - to[1]) * north);
+  const filter: FilterSpecification = ["<=", ["distance", { type: "Point", coordinates: to }], metres];
+  const near = kinds.flatMap((kind) =>
+    map.querySourceFeatures("walk", { sourceLayer: kind, filter }).flatMap((feature) => (wanted(feature.properties) ? [{ feature, kind, ...closestOn(feature.geometry, new Point(0, 0), ground) }] : [])),
+  );
+  const [first] = near.sort((a, b) => a.away - b.away);
+  const house = near.find((n) => n.kind === "homes" && isInside(n.feature.geometry, to));
+  if (house && !(first && first.away < ON_LINE_METRES)) return { ...house, at: to };
+  return first && first.away <= metres ? first : undefined;
 }
 
 const hasTrips = (p: Properties) => p["m"] !== undefined;
 
 function choose(at: Position) {
-  return nearest(at, HIT_PIXELS) ?? nearest(at, Math.max(NEAR_PIXELS, pixelsFor(NEAR_HOUSE_METRES, at)), hasTrips) ?? nearest(at, NEAR_PIXELS);
+  return nearest(at, AT_METRES) ?? nearest(at, NEAR_HOUSE_METRES, hasTrips) ?? nearest(at, NEAR_HOUSE_METRES);
 }
 
 function chooseHouse(at: Position) {
-  const reach = Math.max(NEAR_PIXELS, pixelsFor(NEAR_HOUSE_METRES, at));
-  return nearest(at, pixelsFor(SAME_HOUSE_METRES, at), undefined, ["homes"]) ?? nearest(at, reach, hasTrips, ["streets"]) ?? nearest(at, reach, undefined, ["streets"]);
+  return nearest(at, SAME_HOUSE_METRES, undefined, ["homes"]) ?? nearest(at, NEAR_HOUSE_METRES, hasTrips, ["streets"]) ?? nearest(at, NEAR_HOUSE_METRES, undefined, ["streets"]);
 }
 
-/** While the map is small, every house is a dot. */
-function dotAt(to: Position) {
+/** While the map is small, or far from the viewer, every house is a dot. */
+function dotAt(to: Position): Found | undefined {
   const { x, y } = map.project(to);
   const away = (f: MapGeoJSONFeature) => map.project(middle(f)).dist(map.project(to));
   const middle = (f: MapGeoJSONFeature) => (f.geometry as { coordinates: Position }).coordinates;
   const box: [PointLike, PointLike] = [[x - HIT_PIXELS, y - HIT_PIXELS], [x + HIT_PIXELS, y + HIT_PIXELS]];
-  const dots = map.getLayer("dots") && map.getZoom() < HOUSE_ZOOM ? map.queryRenderedFeatures(box, { layers: ["dots"] }) : [];
+  const dots = map.getLayer("dots") ? map.queryRenderedFeatures(box, { layers: ["dots"] }) : [];
   const [dot] = dots.sort((a, b) => away(a) - away(b));
-  return dot && { feature: dot, at: middle(dot) };
+  return dot && { feature: dot, kind: "dots", at: middle(dot) };
 }
 
 map.on("click", ({ lngLat }) => {
   hint.hidden = true;
   const at = lngLat.toArray() as Position;
-  const found = dotAt(at) ?? choose(at);
+  const found = dotAt(at) ?? drawnAt(at) ?? choose(at);
   if (found) go(found.at);
   else if (map.getZoom() < HOUSE_ZOOM) visit(at);
 });
 
 const hint = $("#hint");
-map.on("mousemove", ({ lngLat, originalEvent: { clientX, clientY } }) => {
+map.on("mousemove", ({ lngLat, originalEvent: { clientX, clientY, buttons } }) => {
+  if (buttons) return; // the map is being dragged
   const at = lngLat.toArray() as Position;
-  const found = dotAt(at) ?? nearest(at, HIT_PIXELS);
+  const found = dotAt(at) ?? drawnAt(at);
   map.getCanvas().style.cursor = found ? "pointer" : "";
   hint.hidden = !found;
   if (!found) return;
   const p = found.feature.properties as Properties;
-  const kind = found.feature.layer.id;
+  const { kind } = found;
   const level = kind === "streets" ? (p["steep"] as number) : levelOf(p);
-  const reason = kind === "dots" ? "" : kind === "homes" ? judge(p).reason : p["stairs"] ? "stairs" : `${p["slope"]}% slope`;
+  const reason = kind === "dots" ? "" : kind !== "streets" ? judge(p).reason : p["stairs"] ? "stairs" : `${p["slope"]}% slope`;
   hint.replaceChildren(swatch(colorOf(level)), [labelOf(level), reason].filter(Boolean).join(", "));
-  if (kind !== "streets") pointAt(found);
   hint.style.transform = `translate(${Math.min(clientX + 14, innerWidth - hint.offsetWidth - 8)}px, ${clientY + 16}px)`;
 });
 map.on("mouseout", () => (hint.hidden = true));
 map.on("movestart", () => (hint.hidden = true));
 
-// The hill: walks home to a few example houses on the front page, or the walk home to the chosen house
+// Somebody walks the chosen way home on the map
 
-const POINTED_MS = 120; // a pointer that only passes over a house changes nothing
-const walker = new Marker({ element: h("i", { className: "walker" }) });
-let onStage = 0;
-let pointed = "";
-let pointing = 0;
+const CLIMB_COSTS = 6; // metres of level walking in one metre up
+const TOLD_METRES = 3;
+const MS_PER_METRE = 8;
+const [SHORTEST_MS, LONGEST_MS, REST_MS] = [7000, 26_000, 2000];
+const label = h("span", {});
+const walker = new Marker({ element: h("i", { className: "walker" }, label), opacityWhenCovered: "0.6" });
+let walking = 0;
 
 function clearStage() {
-  onStage++;
-  clearTimeout(pointing);
-  pointed = "";
-  hideHill();
+  walking++;
   walker.remove();
-  $("#hill").hidden = true;
 }
 
-async function showHome({ at, level, walk }: Home, where?: string | Node) {
-  const mine = ++onStage;
-  const way = await wayHome(walk.node, walk.from, { at, up: walk.up });
-  if (mine !== onStage || way.length < 2) return;
-  const { spots, leaving } = harderWay(way);
-  $("#hill").hidden = false;
-  $("#walk").replaceChildren(swatch(colorOf(level)), h("b", {}, labelOf(level)), leaving ? " walk from home" : " walk home", ...(where ? [", ", where] : []));
-  void showWalk(spots, { arrived: () => mine === onStage && showExamples() });
+/** Sends somebody along a walk, again and again, telling how far up they are. Climbing takes them longer. */
+function play(spots: Spot[]) {
+  const mine = ++walking;
+  const climbed = [0];
+  const effort = [0];
+  for (let i = 1; i < spots.length; i++) {
+    const [a, b] = [spots[i - 1]!, spots[i]!];
+    const rise = Math.max(0, b.height - a.height);
+    climbed.push(climbed[i - 1]! + rise);
+    effort.push(effort[i - 1]! + b.metres - a.metres + CLIMB_COSTS * rise);
+  }
+  const whole = effort.at(-1)!;
+  const place = (done: number) => {
+    const next = Math.max(1, effort.findIndex((e) => e >= Math.min(done, whole)));
+    const share = (done - effort[next - 1]!) / (effort[next]! - effort[next - 1]! || 1);
+    const [a, b] = [spots[next - 1]!.at, spots[next]!.at];
+    const mix = (x: number, y: number) => x + (y - x) * share;
+    const up = mix(climbed[next - 1]!, climbed[next]!);
+    walker.setLngLat([mix(a[0], b[0]), mix(a[1], b[1])]).addTo(map);
+    label.textContent = up >= TOLD_METRES ? `${Math.round(up)} m up` : "";
+  };
+  if (calm.matches) return place(whole);
+  const lasts = Math.min(LONGEST_MS, Math.max(SHORTEST_MS, whole * MS_PER_METRE));
+  let began = performance.now();
+  const step = (now: number) => {
+    if (mine !== walking) return;
+    const done = Math.max(0, Math.min(1, (now - began) / lasts)) * whole;
+    place(done);
+    if (done < whole) requestAnimationFrame(step);
+    else setTimeout(() => ((began = performance.now()), requestAnimationFrame(step)), REST_MS);
+  };
+  requestAnimationFrame(step);
 }
 
-let example = 0;
+const bearingFrom = (a: Position, b: Position) => (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
 
-/** The hardest first: it shows at once what this is about. */
-function showExamples() {
-  const home = about.examples.at(-1 - (example++ % about.examples.length));
-  if (home) void showHome(home, link(home.street, () => go(home.at)));
+const boxOf = (spots: Spot[]): [number, number, number, number] => {
+  const [lons, lats] = [spots.map((s) => s.at[0]), spots.map((s) => s.at[1])];
+  return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
+};
+
+const ASIDE = 25; // degrees off the walk, or it would hide behind itself
+
+/** Shows the whole walk from its lower end, so that the hill rises behind it. */
+function lookUphill(spots: Spot[]) {
+  const [a, b] = [spots[0]!, spots.at(-1)!];
+  const [low, high] = a.height < b.height ? [a, b] : [b, a];
+  map.fitBounds(boxOf(spots), { padding: 90, maxZoom: 16.6, ...facing(bearingFrom(low.at, high.at) - ASIDE), duration: calm.matches ? 0 : 1400 });
 }
 
-/** On the front page the hill follows the pointer over the map. */
-function pointAt({ feature, at }: Found) {
-  const p = feature.properties as Properties;
-  if (address().size || p["from"] === undefined || pointed === String(feature.id ?? at)) return;
-  pointed = String(feature.id ?? at);
-  clearTimeout(pointing);
-  pointing = window.setTimeout(async () => {
-    const from = p["from"] as number;
-    const node = (p["node"] as number | undefined) ?? (await nodeNear(at, from));
-    if (node !== undefined) void showHome({ at, level: levelOf(p), walk: { node, up: p["door_up"] as number, from } });
-  }, POINTED_MS);
+/** Makes room for a walk that runs off the screen, without turning the map. */
+function makeRoom(spots: Spot[]) {
+  if (spots.every(({ at }) => isOnScreen(at))) return;
+  map.fitBounds(boxOf(spots), { padding: 90, maxZoom: map.getZoom(), bearing: map.getBearing(), duration: calm.matches ? 0 : 900 });
 }
 
 // What a house or street says
@@ -249,14 +348,14 @@ function living(p: Properties) {
     level,
     byClimb
       ? `. Going ${hilliest!.everyday} and back is like climbing ${Math.round(climb / FLOOR_METRES)} floors.`
-      : `. An average trip there and back takes as much effort as ${minutes} minutes of flat walking.`,
+      : `. An average trip there and back takes as much effort as ${minutes} ${minutes === 1 ? "minute" : "minutes"} of flat walking.`,
   );
 }
 
 const start = () =>
   link(`Back to ${about.city}`, () => {
     go();
-    map.fitBounds(about.start, { duration: calm.matches ? 0 : 900 });
+    void seeCity("flyTo", 1600);
   });
 
 let turn = 0;
@@ -264,9 +363,8 @@ let turn = 0;
 /** Explains the house or street at a point. An address from the search brings its own title. */
 async function explain(at: Position, title?: string) {
   const mine = ++turn;
-  onStage++;
-  const [flew, { inEnglish }] = await Promise.all([bringIntoView(at), streets]);
-  const moved = flew || arriving;
+  const [{ inEnglish }] = await Promise.all([streets, bringIntoView(at)]);
+  const frame = arriving ? lookUphill : undefined;
   arriving = false;
   if (mine !== turn) return;
   const found = title ? chooseHouse(at) : choose(at);
@@ -280,15 +378,14 @@ async function explain(at: Position, title?: string) {
   }
   const { feature } = found;
   const p = feature.properties as Properties;
-  const isHouse = feature.layer.id === "homes";
+  const isHouse = found.kind !== "streets";
   const name = p["name"] as string | undefined;
   // Pavements are drawn apart from their street and carry no name of their own.
-  const beside = () => nearest(at, 3 * NEAR_PIXELS, (p) => p["name"] !== undefined, ["streets"])?.feature.properties["name"] as string | undefined;
+  const beside = () => nearest(at, NAMED_METRES, (p) => p["name"] !== undefined, ["streets"])?.feature.properties["name"] as string | undefined;
   const near = (street = beside()) => (street ? `${isHouse ? "House near" : "Near"} ${street}` : isHouse ? "House" : "Unnamed street");
   const heading = title ?? (name ? (isHouse ? inEnglish(name, at) : name) : near());
 
-  show("chosen", { type: "Feature", geometry: feature.geometry, properties: {} });
-  quiet(true);
+  show("chosen", { type: "Feature", geometry: feature.geometry, properties: isHouse ? { tall: p["tall"], h: p["h"] } : {} });
   const street = isHouse ? [] : aboutStreet(p);
   if (!hasTrips(p)) {
     show("places", empty);
@@ -297,7 +394,7 @@ async function explain(at: Position, title?: string) {
     return turnTo(heading, ...street, h("p", {}, "On the map this street is cut off from the rest of the city, so there are no trips to show."));
   }
   const { level, byClimb, hilliest, reached } = judge(p);
-  const door = isHouse ? { at, up: p["door_up"] as number } : undefined;
+  const door = isHouse ? { at: found.at, up: p["door_up"] as number } : undefined;
   const trips = tripList(p, door, mine);
   const place: Saved = { title: heading, at, level };
   turnTo(
@@ -312,7 +409,7 @@ async function explain(at: Position, title?: string) {
     type: "FeatureCollection",
     features: reached.filter((d) => !p[`${d.key}_ride`]).map((d) => point([(p[`${d.key}_lon`] as number) / 1e6, (p[`${d.key}_lat`] as number) / 1e6], { label: d.key === "city" ? (p["city_name"] ?? "City") : d.label })),
   });
-  await trips.open(byClimb ? hilliest!.key : reached[0]!.key, moved);
+  await trips.open(byClimb ? hilliest!.key : reached[0]!.key, frame);
 }
 
 function aboutStreet(p: Properties) {
@@ -341,7 +438,7 @@ function tripList(p: Properties, door: { at: Position; up: number } | undefined,
     const facts = [place, !either && metres(value(`${key}_metres`)), climb].filter(Boolean);
     rows[key] = h(
       "button",
-      { type: "button", onclick: () => open(key, true) },
+      { type: "button", onclick: () => open(key, makeRoom) },
       h("span", { className: "name" }, label),
       h("span", { className: "minutes" }, `${Math.round((value(`${key}_there`) + value(`${key}_back`)) / 10)} min`),
       h("span", { className: "small" }, facts.join(" · ")),
@@ -349,38 +446,54 @@ function tripList(p: Properties, door: { at: Position; up: number } | undefined,
     list.append(h("li", {}, rows[key]));
   }
 
-  const open = async (key: string, whole = false) => {
+  const open = async (key: string, frame?: (spots: Spot[]) => void) => {
     for (const [other, row] of Object.entries(rows)) row.ariaPressed = String(other === key);
     const either = p[`${key}_either`] !== undefined;
     const from = !either && p[`${key}_ride`] ? "transit" : key;
     const spots = await wayHome(value("node"), about.destinations.findIndex((d) => d.key === from), door);
     if (mine !== turn || rows[key]!.ariaPressed !== "true" || spots.length < 2) return;
-    const label = about.destinations.find((d) => d.key === key)!.label.toLowerCase();
-    const name = either ? "the city" : ((p[`${key}_name`] as string | undefined) ?? `the ${label}`);
-    const { spots: harder, leaving } = harderWay(spots);
-    onStage++;
-    $("#hill").hidden = false;
-    $("#walk").replaceChildren(leaving ? `The walk from ${door ? "home" : "here"} to ${name}` : `The walk ${door ? "home" : "back"} from ${name}`);
-    void showWalk(harder, { moved: (at) => walker.setLngLat(at).addTo(map) });
+    const harder = harderWay(spots);
     show("route", {
       type: "FeatureCollection",
-      features: stretches(spots).map((s) => ({ type: "Feature", geometry: line(s.spots.map((spot) => spot.at)), properties: { steep: s.level } })),
+      features: [
+        ...stretches(spots).map((s) => ({ type: "Feature" as const, geometry: line(s.spots.map((spot) => spot.at)), properties: { steep: s.level } })),
+        ...paces(spots, PACE_METRES).map(({ at, level }) => point(at, { steep: level })),
+      ],
     });
-    if (whole) fit(spots);
+    frame?.(harder);
+    play(harder);
   };
   return { list, open };
 }
 
-function fit(spots: Spot[]) {
-  const [lons, lats] = [spots.map((s) => s.at[0]), spots.map((s) => s.at[1])];
-  map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], { padding: 72, maxZoom: 17, duration: calm.matches ? 0 : 700 });
+/** The whole city, with its hills at the back. */
+async function seeCity(move: "easeTo" | "flyTo", duration: number) {
+  map[move]({ ...CITY_VIEW, ...facing(await uphill(CITY_VIEW.center, HILL_METRES.city)), duration: calm.matches ? 0 : duration });
 }
 
-const visit = (at: Position) => map.flyTo({ center: at, zoom: AREA_ZOOM, duration: calm.matches ? 0 : 900 });
+/** Tilts the map. A map with north at the top also turns to its hill, because a hill in front would hide the streets. */
+async function rise() {
+  const bearing = map.getBearing() || (await uphill(map.getCenter().toArray() as Position, map.getZoom() < HOUSE_ZOOM ? HILL_METRES.city : HILL_METRES.place));
+  map.easeTo({ pitch: TILT, bearing, duration: calm.matches ? 0 : 1200 });
+}
+
+/** The direction of the highest ground around a point. */
+async function uphill([lon, lat]: Position, metres = HILL_METRES.place) {
+  const heightAt = await ground;
+  const reach = metres / 111_320;
+  const around = [...Array(24).keys()].map((i) => {
+    const angle = (i * Math.PI) / 12;
+    return { degrees: i * 15, height: heightAt([lon + (reach * Math.sin(angle)) / Math.cos((lat * Math.PI) / 180), lat + reach * Math.cos(angle)]) };
+  });
+  return around.sort((a, b) => b.height - a.height)[0]!.degrees;
+}
+
+function visit(at: Position) {
+  map.flyTo({ center: at, zoom: AREA_ZOOM, duration: calm.matches ? 0 : 1400 });
+}
 
 function unmark() {
   for (const id of ["chosen", "route", "places"] as const) show(id, empty);
-  quiet(false);
 }
 
 // Places to compare, kept in this browser
@@ -439,11 +552,7 @@ function lists() {
   if (!inside) parts.push(h("p", { className: "soft" }, "Or pick a house on the map, or use ", link("your location", whereYouAre)));
   if (savedHere().length) parts.push(h("h2", {}, "My list"), h("ol", { className: "rows" }, ...savedHere().map((s, i) => row(i, s.title, () => go(s.at, s.title), right(s.level)))));
   if (!inside && about.areas.length) {
-    parts.push(h("h2", {}, "Neighbourhoods, the easiest first"), h("ol", { className: "rows" }, ...about.areas.map((a, i) => {
-      const item = row(i, a.name, () => visit(a.at), shares(a.shares));
-      item.onpointerenter = () => void showHome(a.home, a.name);
-      return item;
-    })));
+    parts.push(h("h2", {}, "Neighbourhoods, the easiest first"), h("ol", { className: "rows" }, ...about.areas.map((a, i) => row(i, a.name, () => visit(a.at), shares(a.shares)))));
   }
   $("#lists").replaceChildren(...parts);
   markSaved();
@@ -464,11 +573,10 @@ function whereYouAre() {
 function front() {
   turn++;
   $("main").className = "";
-  $("#back").replaceChildren(...(cities.length > 1 ? cities.map((c) => (c === city ? h("span", {}, c.name) : h("a", { href: `/${c.id}` }, c.name))) : []));
+  const other = h("select", { ariaLabel: "City", onchange: () => location.assign(`/${other.value}`) }, ...cities.toSorted((a, b) => a.name.localeCompare(b.name)).map((c) => h("option", { value: c.id, selected: c === city }, c.name)));
+  $("#back").replaceChildren(other);
   unmark();
   clearStage();
-  $("#hill").hidden = false;
-  showExamples();
   turnTo(
     `Walking in ${about.city}`,
     h("p", {}, "See how hard the walk home is before you book or rent a place."),
@@ -489,7 +597,7 @@ function how() {
     "How it is measured",
     h("p", {}, "Every house gets two marks, and the worse one counts, because one steep way home is enough to make a place hard to live in."),
     numbered(
-      "Effort is the average trip there and back, in minutes of flat walking. Half of it is the way into the city, and the other half is the nearest food shop, pharmacy, café and stop. Climbs, stairs, rough surfaces and roads without a pavement add minutes.",
+      "Effort is the average trip there and back, in minutes of flat walking. Half of it is the way into the city, and the other half is the nearest food shop, park or woods, café, stop and pharmacy. A food shop and a green place count three times as much as a pharmacy. Climbs, stairs, rough surfaces and roads without a pavement add minutes.",
       "Climb is how many metres you go up on the hilliest everyday trip, there and back.",
     ),
     h("p", {}, "Streets have the colour of their own slope, and stairs always count as very hard."),
@@ -508,8 +616,9 @@ function how() {
     ),
     h("h2", {}, "What it can get wrong"),
     numbered(
-      "The heights come from a 30 m grid. The climb of a whole trip is more reliable than the slope of one short street.",
+      "The heights come from a satellite and are off by a few metres, and by 10 m in places. They are evened out along each street, but a flat street can still get a slope. The climb of a whole trip is more reliable.",
       "Many streets have no pavement or surface recorded. A small road without a recorded pavement counts as a little harder.",
+      "Hills are drawn twice as tall as they are, so that they can be seen. Most houses have no number of floors on the map, so their height is a guess.",
       "Nobody has measured the slope inside tunnels.",
       "The limits between the colours are estimates, checked against only two real walks so far, both in Vake, Tbilisi.",
     ),

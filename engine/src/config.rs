@@ -74,6 +74,17 @@ pub struct Cars {
 pub struct Homes {
     pub not_homes: Vec<String>,
     pub path_surface: f32,
+    pub floor_m: f64,
+    pub small_m2: f64,
+    pub small_floors: f64,
+    pub large_floors: f64,
+}
+
+impl Homes {
+    pub fn metres_tall(&self, floors: Option<f64>, square_metres: f64) -> f64 {
+        let guess = if square_metres < self.small_m2 { self.small_floors } else { self.large_floors };
+        floors.unwrap_or(guess) * self.floor_m
+    }
 }
 
 #[derive(Deserialize)]
@@ -89,7 +100,16 @@ pub struct Stairs {
 #[derive(Deserialize)]
 pub struct Heights {
     pub file_error_m: f64,
-    pub smooth_over_m: f64,
+    pub straighten_over_m: f64,
+    pub shortest_m: f64,
+    pub same_street_turn: f64,
+    pub follow_land_over_m: f64,
+    pub land_over_m: f64,
+    pub slope_over_m: f64,
+    pub roads: Vec<String>,
+    pub beside_road_m: f64,
+    pub beside_road_trust: f64,
+    pub rounds: usize,
     pub piece_m: f64,
 }
 
@@ -123,6 +143,8 @@ pub struct Destination {
     pub tags: Vec<(String, String)>,
     #[serde(skip_serializing)]
     pub lively: Option<Lively>,
+    #[serde(skip_serializing)]
+    pub land: Option<Land>,
 }
 
 /// Walking to another destination and riding from there.
@@ -140,6 +162,13 @@ pub struct Lively {
     pub tags: Vec<(String, String)>,
     pub within_m: f64,
     pub at_least: usize,
+}
+
+/// Stretches of land, which people reach at their edge, where a path for walkers enters them.
+#[derive(Deserialize)]
+pub struct Land {
+    pub at_least_ha: f64,
+    pub paths: Vec<String>,
 }
 
 #[derive(Deserialize, serde::Serialize)]

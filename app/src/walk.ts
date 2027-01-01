@@ -8,7 +8,6 @@ type Tile = { next: Uint32Array[]; x: Uint16Array; y: Uint16Array; height: Uint1
 
 const ZOOM = 14;
 const NOWHERE = 0xffffffff;
-const SLOPE_OVER_METRES = 40; // the slope of a shorter stretch says little
 
 const archive = new PMTiles(`${location.origin}${file("routes.pmtiles")}`);
 const tiles: Record<string, Promise<Tile>> = {};
@@ -33,21 +32,6 @@ const positionOf = (x: number, y: number, tile: Tile, i: number): Position => {
   const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + tile.y[i]! / 65536)) / side))) * 180) / Math.PI;
   return [lon, lat];
 };
-
-/** The point of the network closest to a house, among those from where a place of this kind can be reached. */
-export async function nodeNear([lon, lat]: Position, kind: number): Promise<number | undefined> {
-  const side = 2 ** ZOOM;
-  const [px, py] = [((lon + 180) / 360) * side, ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * side];
-  const [x, y] = [Math.floor(px), Math.floor(py)];
-  const tile = await (tiles[`${x}/${y}`] ??= read(x, y));
-  const [tx, ty] = [(px - x) * 65536, (py - y) * 65536];
-  let [best, closest] = [-1, Infinity];
-  for (let i = 0; i < tile.x.length; i++) {
-    const away = (tile.x[i]! - tx) ** 2 + (tile.y[i]! - ty) ** 2;
-    if (away < closest && tile.next[kind]![i] !== NOWHERE) [best, closest] = [i, away];
-  }
-  return best < 0 ? undefined : (x * 2 ** 14 + y) * 2 ** 20 + best;
-}
 
 /** The easiest walk from a point of the network to the nearest place of one kind. */
 async function follow(node: number, kind: number): Promise<Step[]> {
@@ -86,7 +70,7 @@ export async function wayHome(node: number, kind: number, door?: { at: Position;
   };
   return steps.map((step, i) => {
     const middle = i === 0 ? 0 : (metres[i - 1]! + metres[i]!) / 2;
-    const [a, b] = [Math.max(0, middle - SLOPE_OVER_METRES / 2), Math.min(whole, middle + SLOPE_OVER_METRES / 2)];
+    const [a, b] = [Math.max(0, middle - about.slopeOver / 2), Math.min(whole, middle + about.slopeOver / 2)];
     const slope = b - a > 1 ? ((heightAt(b) - heightAt(a)) / (b - a)) * 100 : 0;
     const level = step.stairs ? about.classes.length - 1 : classIn(Math.abs(slope), "slopeUpto");
     return { at: step.at, height: step.height, metres: metres[i]!, level, slope };
@@ -94,14 +78,27 @@ export async function wayHome(node: number, kind: number, door?: { at: Position;
 }
 
 /** A walk home, or the walk from home when that one climbs more. */
-export function harderWay(home: Spot[]): { spots: Spot[]; leaving: boolean } {
+export function harderWay(home: Spot[]): Spot[] {
   const whole = home.at(-1)!.metres;
   const leave = home.map((_, i) => {
     const [spot, stretch] = [home.at(-1 - i)!, home.at(-i)!];
     return { ...spot, metres: whole - spot.metres, level: stretch.level, slope: -stretch.slope };
   });
   const climb = (spots: Spot[]) => spots.reduce((sum, s, i) => sum + Math.max(0, s.height - (spots[i - 1] ?? s).height), 0);
-  return climb(leave) > climb(home) ? { spots: leave, leaving: true } : { spots: home, leaving: false };
+  return climb(leave) > climb(home) ? leave : home;
+}
+
+/** Points along a walk, the same distance from each other. */
+export function paces(spots: Spot[], apart: number): { level: number; at: Position }[] {
+  const all: { level: number; at: Position }[] = [];
+  for (let i = 1; i < spots.length; i++) {
+    const [a, b] = [spots[i - 1]!, spots[i]!];
+    for (let metres = all.length * apart; metres <= b.metres && b.metres > a.metres; metres += apart) {
+      const share = (metres - a.metres) / (b.metres - a.metres);
+      all.push({ level: b.level, at: [a.at[0] + share * (b.at[0] - a.at[0]), a.at[1] + share * (b.at[1] - a.at[1])] });
+    }
+  }
+  return all;
 }
 
 /** Neighbouring stretches of the same steepness, each with the point where it starts. */

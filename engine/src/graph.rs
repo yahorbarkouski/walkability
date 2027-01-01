@@ -3,6 +3,7 @@ use crate::{
     geo::{Grid, Point},
     osm::{Extract, Tags, name},
 };
+use rayon::prelude::*;
 use std::collections::HashMap;
 
 pub struct Edge {
@@ -14,6 +15,12 @@ pub struct Edge {
     pub cost: f32,
     /// `Some(false)` means OpenStreetMap says there is none; `None` means nobody recorded it.
     pub pavement: Option<bool>,
+}
+
+impl Edge {
+    pub fn other(&self, node: u32) -> u32 {
+        if self.from == node { self.to } else { self.from }
+    }
 }
 
 pub struct Street {
@@ -28,6 +35,10 @@ pub struct Street {
     pub often_without_pavement: bool,
     /// The line itself is a pavement drawn beside a road.
     drawn_pavement: bool,
+    /// A pavement or a crossing, which lies as high as the road it belongs to.
+    pub part_of_road: bool,
+    /// A road wide enough to have pavements and crossings of its own.
+    pub road: bool,
 }
 
 /// A run of points along one street that is scored and clicked as a whole.
@@ -61,7 +72,7 @@ pub struct Graph {
     incident: Vec<u32>,
 }
 
-fn walkable(tags: &Tags, config: &Config) -> bool {
+pub fn walkable(tags: &Tags, config: &Config) -> bool {
     let get = |k: &str| tags.get(k).map(String::as_str);
     let refused = |v: Option<&str>| matches!(v, Some("no" | "private"));
     let allowed = matches!(get("foot"), Some("yes" | "designated" | "permissive"));
@@ -105,6 +116,8 @@ fn street(tags: &Tags, config: &Config) -> Street {
         pavement: pavement(tags),
         often_without_pavement: config.cars.often_without.contains(kind),
         drawn_pavement: tags.get("footway").is_some_and(|f| f == "sidewalk"),
+        part_of_road: tags.get("footway").is_some_and(|f| matches!(f.as_str(), "sidewalk" | "crossing" | "traffic_island")),
+        road: config.heights.roads.contains(kind),
     }
 }
 
@@ -267,22 +280,59 @@ impl Graph {
         &self.incident[self.first[i] as usize..self.first[i + 1] as usize]
     }
 
-    /// Edges on branches that lead nowhere: what falls off when loose ends are cut back again and again.
-    pub fn dead_ends(&self) -> Vec<bool> {
-        let mut dead = vec![false; self.edges.len()];
-        let mut left: Vec<usize> = (0..self.points.len()).map(|n| self.edges_at(n as u32).len()).collect();
-        let mut loose: Vec<u32> = (0..self.points.len() as u32).filter(|&n| left[n as usize] == 1).collect();
-        while let Some(node) = loose.pop() {
-            let Some(&e) = self.edges_at(node).iter().find(|&&e| !dead[e as usize]) else { continue };
-            dead[e as usize] = true;
-            let e = &self.edges[e as usize];
-            let next = if e.from == node { e.to } else { e.from };
-            left[next as usize] -= 1;
-            if left[next as usize] == 1 {
-                loose.push(next);
+    /// Every point where a street carries on, with its edges before and after. At a junction each edge carries on into
+    /// the straightest one left, if that turns by less than `most_turn` degrees. Stairs start and end at any angle to
+    /// the slope of a street, so nothing carries on into them.
+    pub fn carry_on(&self, most_turn: f64) -> Vec<(u32, [u32; 2])> {
+        let at = |node: u32| {
+            let edges: Vec<(u32, f64)> = self
+                .edges_at(node)
+                .iter()
+                .filter(|&&e| !self.streets[self.edges[e as usize].street as usize].stairs)
+                .map(|&e| (e, self.points[node as usize].heading(self.points[self.edges[e as usize].other(node) as usize])))
+                .collect();
+            let mut pairs: Vec<(f64, [u32; 2])> = Vec::new();
+            for (i, a) in edges.iter().enumerate() {
+                for b in &edges[i + 1..] {
+                    pairs.push((((a.1 - b.1).rem_euclid(360.0) - 180.0).abs(), [a.0, b.0]));
+                }
             }
+            pairs.retain(|(turn, _)| *turn < most_turn);
+            pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut chosen: Vec<(u32, [u32; 2])> = Vec::new();
+            for (_, pair) in pairs {
+                if !chosen.iter().any(|(_, taken)| taken.iter().any(|e| pair.contains(e))) {
+                    chosen.push((node, pair));
+                }
+            }
+            chosen
+        };
+        (0..self.points.len() as u32).into_par_iter().flat_map_iter(at).collect()
+    }
+
+    /// For every point of a pavement or a crossing: the two points of the road it belongs to, and how far between them it
+    /// lies. Points that the road itself goes through are left out.
+    pub fn beside_road(&self, within_m: f64, piece_m: f64) -> Vec<(u32, [u32; 2], f64)> {
+        let of = |e: &u32| &self.streets[self.edges[*e as usize].street as usize];
+        let on_road = |n: u32| self.edges_at(n).iter().any(|e| of(e).road);
+        let nodes = 0..self.points.len() as u32;
+        let mut roads = Grid::new(within_m + piece_m / 2.0);
+        for n in nodes.clone().filter(|&n| on_road(n)) {
+            roads.add(self.points[n as usize], n);
         }
-        dead
+        let closest = |n: u32| {
+            let (road, _) = roads.nearest(self.points[n as usize])?;
+            let beside = self.edges_at(road).iter().filter(|e| of(e).road).map(|&e| {
+                let (a, b) = (road, self.edges[e as usize].other(road));
+                let (share, metres) = self.points[n as usize].onto(self.points[a as usize], self.points[b as usize]);
+                (n, [a, b], share, metres)
+            });
+            let (n, [a, b], share, metres) = beside.min_by(|a, b| a.3.total_cmp(&b.3))?;
+            let level = [a, b].iter().all(|&r| self.ground[r as usize] == self.ground[n as usize]);
+            (metres <= within_m && level).then_some((n, [a, b], share))
+        };
+        let pavement = |&n: &u32| self.edges_at(n).iter().any(|e| of(e).part_of_road) && !on_road(n);
+        nodes.into_par_iter().filter(pavement).filter_map(closest).collect()
     }
 
     /// Nodes in a connected network of at least `size` nodes, so a place never snaps to a stray path.
@@ -300,7 +350,7 @@ impl Graph {
                 count += 1;
                 for &e in self.edges_at(n) {
                     let e = &self.edges[e as usize];
-                    let other = if e.from == n { e.to } else { e.from };
+                    let other = e.other(n);
                     if group[other as usize] == u32::MAX {
                         group[other as usize] = id;
                         stack.push(other);
@@ -349,11 +399,25 @@ pub mod tests {
     }
 
     #[test]
-    fn only_branches_that_lead_nowhere_are_dead_ends() {
-        let block = [(0.0, 0.0), (0.0, 100.0), (100.0, 0.0), (200.0, 0.0), (300.0, 0.0), (300.0, 50.0)];
-        let graph = streets(&block, &[&[1, 2, 3, 1], &[3, 4, 5], &[4, 6]]);
-        let branches = graph.edges.iter().zip(graph.dead_ends()).all(|(e, dead)| dead == (e.street > 0));
-        assert!(branches);
+    fn at_a_junction_the_street_carries_on_straight() {
+        // A street north through a crossroads with one branch to the east, and then a sharp corner to the west.
+        let graph = streets(&[(0.0, 0.0), (20.0, 0.0), (40.0, 1.0), (20.0, 20.0), (40.0, -20.0)], &[&[1, 2, 3, 5], &[2, 4]]);
+        let on = graph.carry_on(60.0);
+        let street = |edges: [u32; 2]| edges.map(|e| graph.edges[e as usize].street);
+        assert_eq!(on.len(), 1);
+        assert_eq!(street(on[0].1), [0, 0]);
+    }
+
+    #[test]
+    fn a_pavement_finds_its_place_along_the_road() {
+        let mut graph = streets(&[(0.0, 0.0), (20.0, 0.0), (5.0, 8.0), (15.0, 8.0)], &[&[1, 2], &[3, 4]]);
+        (graph.streets[1].road, graph.streets[1].part_of_road) = (false, true);
+        let beside = graph.beside_road(20.0, 25.0);
+        assert_eq!(beside.len(), 2);
+        for (n, [a, b], share) in beside {
+            let on_road = graph.points[a as usize].towards(graph.points[b as usize], share);
+            assert!((graph.points[n as usize].lat - on_road.lat).abs() < 1e-9);
+        }
     }
 
     #[test]

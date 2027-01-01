@@ -1,0 +1,3 @@
+name = "Sarajevo"
+bbox = [18.32, 43.82, 18.45, 43.88]
+streets_url = "https://download.bbbike.org/osm/bbbike/Sarajewo/Sarajewo.osm.pbf"

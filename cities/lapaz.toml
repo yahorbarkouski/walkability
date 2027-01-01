@@ -1,0 +1,3 @@
+name = "La Paz"
+bbox = [-68.2, -16.56, -68.06, -16.46]
+streets_url = "https://download.bbbike.org/osm/bbbike/LaPaz/LaPaz.osm.pbf"

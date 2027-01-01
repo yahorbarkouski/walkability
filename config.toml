@@ -52,6 +52,10 @@ beside_m = 20.0
 [homes]
 not_homes = ["garage", "garages", "shed", "roof", "carport", "greenhouse", "service", "storage_tank", "construction", "ruins"]
 path_surface = 1.1 # the way from the street to the door
+floor_m = 3.0      # how tall houses are drawn; most have no number of floors on the map, so it is guessed from their size
+small_m2 = 200.0
+small_floors = 2.0
+large_floors = 4.0
 
 [stairs]
 riser_m = 0.16        # height of one step
@@ -63,8 +67,25 @@ trust = 3.0           # how firmly a known staircase climb overrides the height 
 
 [heights]
 file_error_m = 3.0   # how far off the height difference between two ends of a staircase is likely to be
-smooth_over_m = 45.0 # the height grid is 30 m and noisy, so streets are smoothed over this distance
 piece_m = 25.0       # longest stretch between two height points
+# The height file is off by a few metres from one spot to the next. These distances say how far the heights along a
+# street are evened out. They were chosen on 400 km of railway around Tbilisi, which is known to be nearly flat.
+straighten_over_m = 90.0  # how gradually the slope of a street changes
+shortest_m = 12.0         # shorter stretches count as this long when their slopes are compared
+same_street_turn = 60.0   # degrees; past a sharper corner the slope may change at once
+follow_land_over_m = 70.0 # how firmly a street follows the slope of the land around it
+land_over_m = 90.0        # how much land around a point counts for that
+slope_over_m = 40.0       # a height that is 1 m off makes a shorter street look steep, so its slope is taken over this length
+# A pavement or a crossing within `beside_road_m` of one of these roads gets the height of the road, because the file
+# can put the two metres apart.
+roads = [
+  "living_street", "residential", "unclassified", "tertiary", "tertiary_link", "secondary", "secondary_link",
+  "primary", "primary_link", "trunk", "trunk_link",
+]
+beside_road_m = 20.0
+beside_road_trust = 20.0  # how firmly, compared with the height file
+# Here and there the file is off by 10 m. After each round, points that lie far from the evened-out street count less.
+rounds = 4
 
 [streets]
 walkable = [
@@ -72,7 +93,7 @@ walkable = [
   "tertiary", "tertiary_link", "secondary", "secondary_link", "primary", "primary_link", "road",
 ]
 walkable_unless_no_pavement = ["trunk", "trunk_link"] # and unless marked as a motor road
-too_rough = [ # mountain trails, which nobody takes to the pharmacy
+too_rough = [ # mountain trails, which nobody takes to the shop
   ["sac_scale", "mountain_hiking"], ["sac_scale", "demanding_mountain_hiking"], ["sac_scale", "alpine_hiking"],
   ["sac_scale", "demanding_alpine_hiking"], ["sac_scale", "difficult_alpine_hiking"],
 ]
@@ -90,7 +111,7 @@ districts = ["suburb", "quarter", "neighbourhood", "town", "village"] # tells su
 key = "city"
 label = "Into the city"
 everyday = "into the city"
-weight = 4.0 # counts as much as the four errands together
+weight = 5.5 # counts as much as the other trips together
 # Waiting and riding, there and back. When walking and riding are closer than `close_call` minutes, their climbs are
 # mixed, so that a near-tie cannot flip a colour. Both numbers are estimates.
 ride = { from = "transit", minutes = 20.0, close_call = 5.0 }
@@ -104,14 +125,18 @@ at_least = 20
 key = "food"
 label = "Food shop"
 everyday = "to a food shop"
-weight = 1.0
+weight = 1.5
 tags = [["shop", "supermarket"], ["shop", "convenience"], ["shop", "greengrocer"], ["shop", "grocery"]]
 
 [[destinations]]
-key = "pharmacy"
-label = "Pharmacy"
-weight = 1.0
-tags = [["amenity", "pharmacy"], ["shop", "chemist"]]
+key = "green"
+label = "Park or woods"
+weight = 1.5
+tags = [["leisure", "park"], ["leisure", "garden"], ["leisure", "nature_reserve"], ["landuse", "forest"], ["natural", "wood"]]
+[destinations.land] # a walk there ends where a path enters it
+# The World Health Organization counts green places from 0.5 to 1 hectare up (Urban green spaces: a brief for action, 2017).
+at_least_ha = 1.0
+paths = ["footway", "path", "pedestrian", "track", "steps"]
 
 [[destinations]]
 key = "cafe"
@@ -121,10 +146,16 @@ tags = [["amenity", "cafe"], ["amenity", "restaurant"]]
 
 [[destinations]]
 key = "transit"
-label = "Metro or bus"
+label = "Metro, tram or bus"
 everyday = "to a stop"
 weight = 1.0
-tags = [["highway", "bus_stop"], ["railway", "subway_entrance"], ["station", "subway"]]
+tags = [["highway", "bus_stop"], ["railway", "subway_entrance"], ["station", "subway"], ["railway", "tram_stop"]]
+
+[[destinations]]
+key = "pharmacy"
+label = "Pharmacy"
+weight = 0.5
+tags = [["amenity", "pharmacy"], ["shop", "chemist"]]
 
 # Homes get the worse of two marks: the average round trip in minutes of flat walking, and the metres
 # climbed on the hilliest everyday trip, there and back. The climb limits are set by one real walk: a home about

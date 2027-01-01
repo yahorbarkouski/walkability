@@ -1,17 +1,15 @@
-/** What the app needs to draw the walk home to a house: where its street meets the network, how far its door is above that, and the kind of place the walk starts from. */
-export type Walk = { node: number; up: number; from: number };
-export type Home = { at: Position; level: number; walk: Walk };
 export type Box = [west: number, south: number, east: number, north: number];
 export type About = {
   city: string;
   longestRoundTrip: number;
+  /** Metres. The slope of a shorter stretch says little. */
+  slopeOver: number;
   bbox: Box;
   /** The part of the city to show first. */
   start: Box;
   destinations: { key: string; label: string; everyday: string | null }[];
   classes: { upto: number | null; climbUpto: number | null; slopeUpto: number | null; label: string; color: string; darkColor: string }[];
-  areas: { name: string; at: Position; shares: number[]; home: Home }[];
-  examples: (Home & { street: string })[];
+  areas: { name: string; at: Position; shares: number[] }[];
   relief: { from: Position; step: Position; columns: number; rows: number };
 };
 export type Position = [lon: number, lat: number];

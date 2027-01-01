@@ -22,6 +22,11 @@ pub fn score(trips: &[Option<Trip>], config: &Config) -> Score {
     Score { minutes, hardness }
 }
 
+/// The slope of a street that is shorter than a slope can be measured over: as if it went on along the slope of the land.
+pub fn short_slope(rise: f64, land_rise: f64, metres: f64, over_m: f64) -> f64 {
+    (rise + land_rise / metres.max(1.0) * (over_m - metres)).abs() / over_m
+}
+
 /// The class of a street by its own slope in percent. Stairs are the hardest whatever their slope.
 pub fn steepness(slope: f32, stairs: bool, classes: &[Class]) -> usize {
     let last = classes.len() - 1;
@@ -68,5 +73,11 @@ mod tests {
         let mut trips = trips(5.0, 0.0);
         trips[0].as_mut().unwrap().climb_back = 80.0;
         assert!(score(&trips, &config()).hardness >= 4.0);
+    }
+
+    #[test]
+    fn a_height_that_is_a_metre_off_does_not_make_a_short_link_steep() {
+        assert!(short_slope(1.0, 0.0, 6.0, 40.0) < 0.03);
+        assert!((short_slope(1.2, 1.2, 6.0, 40.0) - 0.2).abs() < 1e-9);
     }
 }

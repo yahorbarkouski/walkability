@@ -14,8 +14,22 @@ impl Point {
         METRES_PER_DEGREE * dx.hypot(dy)
     }
 
+    /// The direction to another point in degrees, clockwise from north.
+    pub fn heading(self, other: Point) -> f64 {
+        let k = ((self.lat + other.lat) / 2.0).to_radians().cos();
+        ((other.lon - self.lon) * k).atan2(other.lat - self.lat).to_degrees()
+    }
+
     pub fn towards(self, other: Point, share: f64) -> Point {
         Point { lat: self.lat + (other.lat - self.lat) * share, lon: self.lon + (other.lon - self.lon) * share }
+    }
+
+    /// Where the line from `a` to `b` passes closest: the share of the way along it, and how far off in metres.
+    pub fn onto(self, a: Point, b: Point) -> (f64, f64) {
+        let k = a.lat.to_radians().cos();
+        let (along, to) = (((b.lon - a.lon) * k, b.lat - a.lat), ((self.lon - a.lon) * k, self.lat - a.lat));
+        let share = ((along.0 * to.0 + along.1 * to.1) / (along.0 * along.0 + along.1 * along.1).max(1e-18)).clamp(0.0, 1.0);
+        (share, self.metres_to(a.towards(b, share)))
     }
 
     pub fn inside(self, [w, s, e, n]: [f64; 4]) -> bool {
