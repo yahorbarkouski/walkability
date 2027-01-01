@@ -1,0 +1,171 @@
+# Every number that shapes the map lives here. Change one, then run `cargo run --release` in engine/.
+
+[region]
+name = "Tbilisi"
+bbox = [44.62, 41.61, 45.02, 41.86] # west, south, east, north
+margin_m = 2500                     # streets this far outside are used for routes but not drawn
+skyline = [ # the cross-section drawn on the front page: longitude, latitude
+  { name = "Mtatsminda", at = [44.7855, 41.6957] },
+  { at = [44.8015, 41.6934] },
+  { name = "Mtkvari", at = [44.8079, 41.6961] },
+  { at = [44.8155, 41.6915] },
+  { name = "Makhata", at = [44.8420, 41.7225] },
+]
+areas = [ # compared on the front page
+  "Chughureti", "Kala", "Sololaki", "Vera", "Avlabari", "Vake", "Saburtalo", "Didube", "Isani", "Ortachala",
+  "Mtatsminda", "Vedzisi", "Bagebi", "Okrokana",
+]
+area_reach_m = 600.0 # homes this close to the middle of a neighbourhood stand for it
+
+[data]
+streets_url = "https://download.geofabrik.de/europe/georgia-latest.osm.pbf"
+heights_url = "https://elevation-tiles-prod.s3.amazonaws.com/skadi/{band}/{tile}.hgt.gz"
+
+[walking]
+flat_metres_per_minute = 83.33 # 5 km/h
+# Energy per metre by slope i: c0 + c1·i + c2·i² + … (Minetti et al. 2002, walking)
+slope_energy = [2.5, 19.6, 51.9, -76.8, -58.7, 280.5]
+steepest_slope = 0.5 # the measured range ends near here; steeper climbs are charged by their height
+longest_round_trip = 120.0 # minutes; anything beyond counts as this much
+
+# Extra energy by surface (Soule & Goldman 1972: hard surface 1.0, dirt road 1.1, light brush 1.2).
+# Values between those three are estimates.
+[[surface]]
+cost = 1.0
+names = ["asphalt", "paved", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "metal", "wood", "tiles", "rubber", "tartan"]
+
+[[surface]]
+cost = 1.05
+names = ["sett", "cobblestone", "cobblestone:flattened", "unhewn_cobblestone", "bricks", "compacted", "fine_gravel", "grass_paver"]
+
+[[surface]]
+cost = 1.1
+names = ["unpaved", "dirt", "ground", "earth", "gravel", "pebblestone", "stone", "rock", "clay"]
+
+[[surface]]
+cost = 1.2
+names = ["grass", "mud", "sand", "woodchips"]
+
+[assumed_surface] # when OpenStreetMap records none
+path = 1.1
+track = 1.1
+
+[cars] # extra effort of sharing the road with cars; both numbers are estimates
+no_pavement = 1.3
+pavement_not_recorded = 1.15 # only on the kinds of road below, and only when no pavement is drawn beside them
+often_without = ["residential", "service", "unclassified", "track", "road", "trunk", "trunk_link"]
+beside_m = 20.0
+
+[homes]
+not_homes = ["garage", "garages", "shed", "roof", "carport", "greenhouse", "service", "storage_tank", "construction", "ruins"]
+path_surface = 1.1 # the way from the street to the door
+
+[stairs]
+riser_m = 0.16        # height of one step
+climb_per_metre = 0.33 # median of 251 Tbilisi stairs with counted steps
+counted_error = 0.1    # how far off a climb is likely to be, as a share of it: from counted steps
+length_error = 0.45    # ... and from length alone
+steepest = 1.0        # a step count that needs a steeper staircase belongs to a longer one, so length is used
+trust = 3.0           # how firmly a known staircase climb overrides the height file
+
+[heights]
+file_error_m = 3.0   # how far off the height difference between two ends of a staircase is likely to be
+smooth_over_m = 45.0 # the height grid is 30 m and noisy, so streets are smoothed over this distance
+piece_m = 25.0       # longest stretch between two height points
+
+[streets]
+walkable = [
+  "residential", "living_street", "unclassified", "service", "pedestrian", "footway", "path", "steps", "track",
+  "tertiary", "tertiary_link", "secondary", "secondary_link", "primary", "primary_link", "road",
+]
+walkable_unless_no_pavement = ["trunk", "trunk_link"] # and unless marked as a motor road
+too_rough = [ # mountain trails, which nobody takes to the pharmacy
+  ["sac_scale", "mountain_hiking"], ["sac_scale", "demanding_mountain_hiking"], ["sac_scale", "alpine_hiking"],
+  ["sac_scale", "demanding_alpine_hiking"], ["sac_scale", "difficult_alpine_hiking"],
+]
+longest_piece_m = 120.0 # one clickable piece of street
+snap_m = 150.0          # a place further than this from any street is ignored
+smallest_network = 500  # points; anything smaller is cut off from the city and gets no score
+
+[search]
+same_street_within_m = 1000.0 # streets of one name further apart than this are different streets
+districts = ["suburb", "quarter", "neighbourhood", "town", "village"] # tells such streets apart
+
+# The trip into the city: on foot to a metro or a spot with many places to eat and drink around it, or by bus
+# from the nearest stop when that is easier. `everyday` marks trips whose climb counts by itself.
+[[destinations]]
+key = "city"
+label = "Into the city"
+everyday = "into the city"
+weight = 4.0 # counts as much as the four errands together
+# Waiting and riding, there and back. When walking and riding are closer than `close_call` minutes, their climbs are
+# mixed, so that a near-tie cannot flip a colour. Both numbers are estimates.
+ride = { from = "transit", minutes = 20.0, close_call = 5.0 }
+tags = [["railway", "subway_entrance"], ["station", "subway"]]
+[destinations.lively]
+tags = [["amenity", "cafe"], ["amenity", "restaurant"], ["amenity", "bar"], ["amenity", "pub"], ["amenity", "fast_food"]]
+within_m = 200.0
+at_least = 20
+
+[[destinations]]
+key = "food"
+label = "Food shop"
+everyday = "to a food shop"
+weight = 1.0
+tags = [["shop", "supermarket"], ["shop", "convenience"], ["shop", "greengrocer"], ["shop", "grocery"]]
+
+[[destinations]]
+key = "pharmacy"
+label = "Pharmacy"
+weight = 1.0
+tags = [["amenity", "pharmacy"], ["shop", "chemist"]]
+
+[[destinations]]
+key = "cafe"
+label = "Café or restaurant"
+weight = 1.0
+tags = [["amenity", "cafe"], ["amenity", "restaurant"]]
+
+[[destinations]]
+key = "transit"
+label = "Metro or bus"
+everyday = "to a stop"
+weight = 1.0
+tags = [["highway", "bus_stop"], ["railway", "subway_entrance"], ["station", "subway"]]
+
+# Homes get the worse of two marks: the average round trip in minutes of flat walking, and the metres
+# climbed on the hilliest everyday trip, there and back. The climb limits are set by one real walk: a home about
+# 58 m above Vake's streets, which the person who walked it called the hardest walk they had done.
+# Streets are coloured by their own slope in percent, with limits that are estimates; stairs always get the last class.
+[[classes]]
+upto = 10
+climb_upto = 8
+slope_upto = 3
+label = "Easy"
+color = "#0f7c74"
+dark_color = "#23877e"
+[[classes]]
+upto = 20
+climb_upto = 20
+slope_upto = 5
+label = "Fine"
+color = "#6fb7a0"
+dark_color = "#7cc3ab"
+[[classes]]
+upto = 30
+climb_upto = 35
+slope_upto = 8
+label = "Tiring"
+color = "#e2bf4e"
+dark_color = "#efd374"
+[[classes]]
+upto = 45
+climb_upto = 55
+slope_upto = 12
+label = "Hard"
+color = "#d66f2b"
+dark_color = "#e98241"
+[[classes]]
+label = "Very hard"
+color = "#861d1d"
+dark_color = "#c02f33"

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="How hard the walk home is from any house in the city, with its hills, stairs and missing pavements" />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <title>Walking</title>
+    <link rel="icon" href="/icon.svg" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <p id="back"></p>
+      <div id="line"></div>
+      <div id="page" aria-live="polite"></div>
+      <form id="search" role="search">
+        <input
+          type="search"
+          autocomplete="off"
+          spellcheck="false"
+          role="combobox"
+          aria-expanded="false"
+          aria-controls="matches"
+        />
+        <ul id="matches" role="listbox" hidden></ul>
+      </form>
+      <div id="lists"></div>
+    </main>
+    <figure>
+      <div id="map"></div>
+      <figcaption>
+        <ol id="legend" aria-label="Show only some houses"></ol>
+        <p>
+          <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+          <a href="https://openmaptiles.org">© OpenMapTiles</a>
+          <a href="https://openfreemap.org">OpenFreeMap</a>
+        </p>
+        <div id="zoom"></div>
+      </figcaption>
+    </figure>
+    <p id="hint" aria-hidden="true" hidden></p>
+  </body>
+</html>

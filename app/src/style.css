@@ -1,0 +1,565 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#fafafa, #0a0a0a);
+  --ink: light-dark(#0a0a0a, #f8f8f8);
+  --text: color-mix(in oklab, var(--ink) 80%, transparent);
+  --soft: color-mix(in oklab, var(--ink) 60%, transparent);
+  --faint: color-mix(in oklab, var(--ink) 40%, transparent);
+  --hair: color-mix(in oklab, var(--ink) 20%, transparent);
+  --link: light-dark(oklch(0.5 0.13 255), oklch(0.78 0.1 250));
+  --gap: 32px;
+  font: 16px/26px system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  display: grid;
+  grid-template-columns: 440px minmax(0, 1fr);
+  height: 100dvh;
+}
+
+main {
+  position: relative;
+  padding: 64px var(--gap) 48px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+h1,
+h2 {
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 28px;
+  text-wrap: balance;
+}
+
+p {
+  color: var(--text);
+  text-wrap: pretty;
+}
+
+h1 + p {
+  margin-top: 12px;
+}
+
+p + p,
+p + .rows,
+ol + p,
+table + p {
+  margin-top: 16px;
+}
+
+h2 {
+  margin-top: 48px;
+}
+
+h2 + * {
+  margin-top: 12px;
+}
+
+ol {
+  list-style: none;
+}
+
+input,
+button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a,
+.link {
+  color: var(--link);
+  text-decoration: none;
+}
+
+:is(a, .link):hover {
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ink) 30%, transparent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.soft {
+  color: var(--soft);
+}
+
+.small {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--soft);
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--color);
+}
+
+.verdict .swatch {
+  margin-right: 10px;
+}
+
+.verdict b {
+  font-weight: 400;
+  color: var(--ink);
+}
+
+#back {
+  position: absolute;
+  top: 24px;
+}
+
+/* The line */
+
+.drawing {
+  position: relative;
+  height: 72px;
+  touch-action: pan-y;
+}
+
+.drawing svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.drawing path {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dot {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2.5px var(--page);
+}
+
+.names {
+  position: relative;
+  height: 22px;
+  margin: 8px 0 24px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.names span {
+  overflow: hidden;
+  max-width: 85%;
+  text-overflow: ellipsis;
+  position: absolute;
+  left: calc(var(--share) * 100%);
+  translate: calc(var(--share) * -100%);
+  white-space: nowrap;
+}
+
+/* Lists */
+
+.rows li {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  padding: 3px 0;
+}
+
+.rows .number {
+  flex: 0 0 18px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.rows .right {
+  flex: none;
+  margin-left: auto;
+}
+
+.rows .link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The whole row can be clicked. */
+.rows .link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.rows .right .swatch {
+  margin-right: 8px;
+}
+
+.shares {
+  align-self: center;
+  display: flex;
+  gap: 1px;
+  width: 128px;
+  height: 6px;
+}
+
+.shares i {
+  flex: var(--share) 0 0;
+  background: var(--color);
+}
+
+.trips {
+  margin-top: 28px;
+}
+
+.trips button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 16px;
+  width: 100%;
+  padding: 6px 0;
+}
+
+.trips .name {
+  color: var(--link);
+}
+
+.trips button:hover .name {
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+
+.trips [aria-pressed="true"] .name {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.trips .minutes {
+  font-variant-numeric: tabular-nums;
+}
+
+.trips .small {
+  grid-column: 1 / -1;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 24px;
+}
+
+table {
+  width: 100%;
+  margin-top: 16px;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+th {
+  font-weight: 400;
+  text-align: left;
+}
+
+thead th {
+  color: var(--soft);
+}
+
+:is(th, td) {
+  padding: 3px 0;
+}
+
+:is(th, td):not(:first-child) {
+  text-align: right;
+}
+
+tbody .swatch {
+  margin-right: 10px;
+}
+
+/* Search */
+
+#search {
+  position: relative;
+  margin-top: 24px;
+}
+
+#search input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  appearance: none;
+}
+
+#search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+#search input:focus {
+  border-color: var(--soft);
+  outline: none;
+}
+
+#search input::placeholder {
+  color: var(--soft);
+}
+
+#matches {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  padding: 4px 0;
+  list-style: none;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: var(--page);
+}
+
+#matches li {
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+#matches li.none {
+  color: var(--soft);
+  cursor: default;
+}
+
+#matches li[aria-selected="true"] {
+  color: var(--link);
+}
+
+#lists > p:first-child {
+  margin-top: 12px;
+}
+
+/* Map */
+
+figure {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+#map {
+  --fade: 48px;
+}
+
+/* It has no frame. It grows out of the page. */
+#map .maplibregl-canvas {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade)), linear-gradient(to top, transparent, #000 var(--fade));
+  mask-composite: intersect;
+}
+
+#map .maplibregl-canvas:focus-visible {
+  outline: none;
+}
+
+figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 24px;
+  min-height: 56px;
+  padding: 0 24px 0 var(--fade, 24px);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+#legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+#legend button {
+  height: 40px;
+  color: var(--text);
+  white-space: nowrap;
+  transition-property: opacity;
+  transition-duration: 150ms;
+}
+
+#legend button:hover {
+  color: var(--ink);
+}
+
+#legend.some button[aria-pressed="false"] {
+  opacity: 0.4;
+}
+
+#legend .swatch {
+  margin-right: 8px;
+}
+
+#zoom {
+  display: flex;
+  margin-right: -12px;
+}
+
+#zoom button {
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+  text-align: center;
+  color: var(--text);
+}
+
+#zoom button:hover {
+  color: var(--ink);
+}
+
+figcaption p {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 0 auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+figcaption a {
+  color: var(--soft);
+}
+
+#hint {
+  position: fixed;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--page);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#hint .swatch {
+  margin-right: 8px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 1320px) {
+  figure {
+    position: relative;
+  }
+
+  figcaption p {
+    position: absolute;
+    top: 0;
+    right: 0;
+    gap: 8px;
+    padding: 2px 8px;
+    background: color-mix(in oklab, var(--page) 80%, transparent);
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 800px) {
+  :root {
+    --gap: 20px;
+  }
+
+  body {
+    grid-template: minmax(0, 46dvh) minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  figure {
+    order: -1;
+  }
+
+  main {
+    padding-top: 12px;
+  }
+
+  main.inside {
+    padding-top: 48px;
+  }
+
+  #back {
+    top: 10px;
+  }
+
+  .drawing {
+    height: 56px;
+  }
+
+  .names {
+    margin: 4px 0 14px;
+  }
+
+  #map {
+    --fade: 24px;
+  }
+
+  #map .maplibregl-canvas {
+    mask-image: linear-gradient(to top, transparent, #000 var(--fade));
+  }
+
+  figcaption {
+    min-height: 40px;
+    padding: 0 var(--gap);
+    font-size: 13px;
+  }
+
+  #legend {
+    flex: 1 0 auto;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  #legend .swatch {
+    margin-right: 6px;
+  }
+
+  #zoom {
+    display: none;
+  }
+
+  figcaption p {
+    right: auto;
+    left: 0;
+    padding: 2px var(--gap);
+  }
+}
