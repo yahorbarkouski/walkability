@@ -8,7 +8,7 @@ areas = 14                     # most neighbourhoods to compare on the front pag
 area_kinds = ["suburb", "quarter", "neighbourhood"]
 area_places = 15               # shops, cafés, pharmacies and stops a neighbourhood needs to be chosen
 area_reach_m = 600.0           # homes and places this close to the middle of a neighbourhood belong to it
-start_share = 0.8              # the map opens on the middle part of the city that holds this share of its places
+start_share = 0.6              # the map opens on the middle part of the city that holds this share of its places
 relief_m = 60.0                # distance between the heights that draw the ground in the app
 
 [data]

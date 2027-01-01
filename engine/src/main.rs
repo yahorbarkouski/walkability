@@ -25,9 +25,9 @@ use trips::Trip;
 /// Builds the maps of the cities named on the command line, or of all in cities/.
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().context("project folder")?;
-    let mut cities: Vec<String> = fs::read_dir(root.join("cities"))?
-        .map(|file| Ok(file?.path().file_stem().context("a city file")?.to_string_lossy().into_owned()))
-        .collect::<Result<_>>()?;
+    let files: Vec<_> = fs::read_dir(root.join("cities"))?.collect::<io::Result<_>>()?;
+    let names = files.iter().map(|file| file.file_name().to_string_lossy().into_owned());
+    let mut cities: Vec<String> = names.filter_map(|name| Some(name.strip_suffix(".toml")?.to_string())).collect();
     let front = Config::read(root, cities.first().context("a file in cities/")?)?.region.front_city;
     cities.sort_by_key(|city| (*city != front, city.clone()));
     let wanted: Vec<String> = std::env::args().skip(1).collect();
@@ -88,6 +88,8 @@ fn build(root: &Path, city: &str) -> Result<()> {
     let homes = homes(&near, &heights, &files, &trips, &extract, &routes, &config);
     done(&format!("scored {} buildings", homes.len()));
     let areas = areas(&homes, &extract, &config);
+    let start = start(&extract, &config);
+    let examples = examples(&homes, start, &named_streets(&graph, &config), &config);
     shapes.extend(homes.into_iter().flat_map(|h| [h.dot, h.outline]));
     let layers = ["dots", "homes", "streets"].map(|id| json!({ "id": id, "fields": {} }));
     let layers = json!({ "vector_layers": layers });
@@ -98,11 +100,14 @@ fn build(root: &Path, city: &str) -> Result<()> {
         "city": config.city.name, "bbox": config.city.bbox,
         "longestRoundTrip": config.walking.longest_round_trip,
         "destinations": config.destinations, "classes": config.classes,
-        "areas": areas, "start": start(&extract, &config),
-        "relief": relief(&files, &config, &out.join("relief.gz"))?,
+        "areas": areas, "start": start, "examples": examples,
+        "relief": relief(&files, &config, &out.join("relief.bin"))?,
     });
     fs::write(out.join("about.json"), about.to_string())?;
     fs::write(out.join("search.json"), search(&graph, &extract, &config).to_string())?;
+    for (kind, destination) in config.destinations.iter().enumerate() {
+        println!("  {:<20} {} places", destination.label, extract.places.iter().filter(|p| p.destination == kind).count());
+    }
     summary(&graph, &scores, &config);
     Ok(())
 }
@@ -118,14 +123,20 @@ fn download(url: &str, to: &Path) -> Result<()> {
     Ok(fs::rename(partial, to)?)
 }
 
-/// A lively spot is known by its street, since no single café there is the destination.
-fn name_lively_spots(extract: &mut Extract, graph: &Graph, config: &Config) {
+/// Finds the closest street that has a name.
+fn named_streets<'a>(graph: &'a Graph, config: &Config) -> Grid<&'a String> {
     let mut named = Grid::new(config.streets.snap_m);
     for e in &graph.edges {
         if let Some(name) = &graph.streets[e.street as usize].name {
             named.add(graph.points[e.from as usize], name);
         }
     }
+    named
+}
+
+/// A lively spot is known by its street, since no single café there is the destination.
+fn name_lively_spots(extract: &mut Extract, graph: &Graph, config: &Config) {
+    let named = named_streets(graph, config);
     for place in extract.places.iter_mut().filter(|p| p.name.is_none() && config.destinations[p.destination].lively.is_some()) {
         place.name = named.nearest(place.at).map(|(name, _)| name.clone());
     }
@@ -335,6 +346,19 @@ fn areas(homes: &[Home], extract: &Extract, config: &Config) -> Vec<serde_json::
         .collect();
     areas.sort_by(|a, b| a.0.total_cmp(&b.0));
     areas.into_iter().map(|(_, area)| area).collect()
+}
+
+/// One home of every class from the middle of the city, with a climb that is typical for the class.
+fn examples(homes: &[Home], [w, s, e, n]: [f64; 4], named: &Grid<&String>, config: &Config) -> Vec<serde_json::Value> {
+    (0..config.classes.len())
+        .filter_map(|class| {
+            let alike = homes.iter().filter(|h| h.hardness as usize == class && h.at.inside([w, s, e, n]) && !h.walk["from"].is_null());
+            let mut alike: Vec<_> = alike.filter_map(|h| Some((h, named.nearest(h.at)?.0))).collect();
+            alike.sort_by(|a, b| a.0.climb.total_cmp(&b.0.climb));
+            let (home, street) = alike.get(alike.len() / 2)?;
+            Some(json!({ "street": street, "at": [home.at.lon, home.at.lat], "level": class, "walk": home.walk }))
+        })
+        .collect()
 }
 
 /// The box around the middle of the city, between the places furthest out on each side once the outer ones are left out.

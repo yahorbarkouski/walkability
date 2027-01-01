@@ -20,7 +20,7 @@ impl Walking {
 #[cfg(test)]
 mod tests {
     fn walking() -> crate::config::Walking {
-        crate::config::Config::read(std::path::Path::new("../config.toml")).unwrap().walking
+        crate::graph::tests::config().walking
     }
 
     #[test]

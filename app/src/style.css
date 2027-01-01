@@ -132,59 +132,45 @@ a,
 #back {
   position: absolute;
   top: 24px;
+  display: flex;
+  gap: 16px;
 }
 
-/* The line */
+/* The hill */
 
-.drawing {
-  position: relative;
-  height: 72px;
-  touch-action: pan-y;
-}
-
-.drawing svg {
+#hill canvas {
   display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
+  width: calc(100% + 2 * var(--gap));
+  height: 240px;
+  margin: 0 calc(-1 * var(--gap));
+  touch-action: pan-y;
+  mask-image: linear-gradient(to right, transparent, #000 var(--gap) calc(100% - var(--gap)), transparent);
 }
 
-.drawing path {
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.dot {
-  position: absolute;
+.walker {
   width: 11px;
   height: 11px;
-  margin: -5.5px;
   border-radius: 50%;
   background: var(--ink);
   box-shadow: 0 0 0 2.5px var(--page);
+  pointer-events: none;
 }
 
-.names {
-  position: relative;
-  height: 22px;
+#walk {
+  min-height: 22px;
   margin: 8px 0 24px;
   font-size: 14px;
   line-height: 22px;
   color: var(--soft);
-  font-variant-numeric: tabular-nums;
 }
 
-.names span {
-  overflow: hidden;
-  max-width: 85%;
-  text-overflow: ellipsis;
-  position: absolute;
-  left: calc(var(--share) * 100%);
-  translate: calc(var(--share) * -100%);
-  white-space: nowrap;
+#walk .swatch {
+  margin-right: 8px;
+}
+
+#walk b {
+  font-weight: 400;
+  color: var(--ink);
 }
 
 /* Lists */
@@ -509,22 +495,18 @@ figcaption a {
   }
 
   main {
-    padding-top: 12px;
-  }
-
-  main.inside {
-    padding-top: 48px;
+    padding-top: 40px;
   }
 
   #back {
     top: 10px;
   }
 
-  .drawing {
-    height: 56px;
+  #hill canvas {
+    height: 148px;
   }
 
-  .names {
+  #walk {
     margin: 4px 0 14px;
   }
 

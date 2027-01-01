@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, GeoJSONSourceSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
-import { about } from "./about";
+import { about, file } from "./about";
 
 export const HOUSE_ZOOM = 14; // from here on, tiles carry every house and street with its explanation
 
@@ -11,7 +11,7 @@ export type Look = {
   quiet: boolean;
 };
 export type Shapes = GeoJSONSourceSpecification["data"];
-export type Own = Record<"chosen" | "route" | "places" | "saved" | "spot", Shapes>;
+export type Own = Record<"chosen" | "route" | "places" | "saved", Shapes>;
 
 const TONES = {
   day: { page: "#fafafa", green: "#f2f3f1", water: "#e4e8ea", road: "#ebebeb", building: "#ececec", ink: "#0a0a0a", label: "#6b6b6b" },
@@ -175,7 +175,6 @@ export function mapStyle(now: Look, own: Own): StyleSpecification {
       layout: { ...text, "text-field": ["get", "number"], "text-allow-overlap": true, "icon-allow-overlap": true },
       paint: { "text-color": tone.page },
     },
-    { id: "spot", type: "circle", source: "spot", paint: { "circle-radius": 6, "circle-color": tone.ink, "circle-stroke-color": tone.page, "circle-stroke-width": 2.5 } },
   ];
 
   return {
@@ -183,7 +182,7 @@ export function mapStyle(now: Look, own: Own): StyleSpecification {
     glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
     sources: {
       base: { type: "vector", url: "https://tiles.openfreemap.org/planet" },
-      walk: { type: "vector", url: `pmtiles://${location.origin}/map/walk.pmtiles` },
+      walk: { type: "vector", url: `pmtiles://${location.origin}${file("walk.pmtiles")}` },
       areas: geojson({
         type: "FeatureCollection",
         features: about.areas.map(({ name, at }) => ({ type: "Feature", geometry: { type: "Point", coordinates: at }, properties: { name } })),

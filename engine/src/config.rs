@@ -177,3 +177,18 @@ impl Config {
         [w - lon, s - lat, e + lon, n + lat]
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_city_can_be_read() {
+        let root = Path::new("..");
+        for file in std::fs::read_dir(root.join("cities")).unwrap() {
+            let name = file.unwrap().file_name().into_string().unwrap();
+            let [w, s, e, n] = Config::read(root, name.trim_end_matches(".toml")).unwrap().city.bbox;
+            assert!(w < e && s < n, "{name} has a box that is turned around");
+        }
+    }
+}
