@@ -121,7 +121,7 @@ A Rust program reads two open datasets, works out every trip once, and writes th
 
 You need [Rust](https://rustup.rs) and [Node](https://nodejs.org). It was built with Rust 1.99.1 and Node 26.5.0, on a Mac. Other versions and systems may well work, and nobody has tried them.
 
-The map files aren't in the repository, so build them first. For Tbilisi that downloads 128 MB once and then takes about 15 seconds:
+The map files aren't in the repository, so build them first. For Tbilisi that downloads 128 MB and compiles the engine the first time, and then takes about 15 seconds:
 
 ```bash
 git clone https://github.com/yahorbarkouski/walkability
