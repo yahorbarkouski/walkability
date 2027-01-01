@@ -32,13 +32,19 @@ pub struct Building {
     pub address: Option<String>,
 }
 
+pub struct District {
+    pub name: String,
+    pub kind: String,
+    pub at: Point,
+}
+
 pub struct Extract {
     pub nodes: HashMap<i64, Point>,
     pub streets: Vec<Way>,
     pub places: Vec<Place>,
     pub addresses: Vec<Address>,
     pub buildings: Vec<Building>,
-    pub districts: Vec<(String, Point)>,
+    pub districts: Vec<District>,
 }
 
 #[derive(Default)]
@@ -131,8 +137,8 @@ pub fn read(path: &Path, config: &Config) -> Result<Extract> {
     }
     let districts = tagged
         .iter()
-        .filter(|(tags, _)| tags.get("place").is_some_and(|p| config.search.districts.contains(p)))
-        .filter_map(|(tags, at)| Some((name(tags)?, *at)))
+        .filter_map(|(tags, at)| Some(District { name: name(tags)?, kind: tags.get("place")?.clone(), at: *at }))
+        .filter(|d| config.search.districts.contains(&d.kind))
         .collect();
     for way in ways {
         let points: Vec<Point> = way.nodes.iter().filter_map(|n| nodes.get(n)).copied().collect();

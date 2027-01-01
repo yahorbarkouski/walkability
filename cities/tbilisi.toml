@@ -1,0 +1,7 @@
+name = "Tbilisi"
+bbox = [44.62, 41.61, 45.02, 41.86] # west, south, east, north
+streets_url = "https://download.geofabrik.de/europe/georgia-latest.osm.pbf"
+areas = [ # neighbourhoods to compare, by their name in OpenStreetMap; left out, the engine picks the busiest ones
+  "Chughureti", "Kala", "Sololaki", "Vera", "Avlabari", "Vake", "Saburtalo", "Didube", "Isani", "Ortachala",
+  "Mtatsminda", "Vedzisi", "Bagebi", "Okrokana",
+]

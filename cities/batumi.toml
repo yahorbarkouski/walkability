@@ -1,0 +1,3 @@
+name = "Batumi"
+bbox = [41.56, 41.55, 41.75, 41.71]
+streets_url = "https://download.geofabrik.de/europe/georgia-latest.osm.pbf"

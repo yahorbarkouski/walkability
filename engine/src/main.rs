@@ -18,20 +18,43 @@ use rayon::prelude::*;
 use routes::Routes;
 use score::{Score, score, steepness};
 use serde_json::json;
-use std::{collections::HashMap, fs, io, path::Path, time::Instant};
+use std::{collections::HashMap, fs, io::{self, Write}, path::Path, time::Instant};
 use tiles::{GeomType, Shape, Value};
 use trips::Trip;
 
+/// Builds the maps of the cities named on the command line, or of all in cities/.
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().context("project folder")?;
-    let config = Config::read(&root.join("config.toml"))?;
-    let (data, out) = (root.join("data"), root.join("app/public/map"));
+    let mut cities: Vec<String> = fs::read_dir(root.join("cities"))?
+        .map(|file| Ok(file?.path().file_stem().context("a city file")?.to_string_lossy().into_owned()))
+        .collect::<Result<_>>()?;
+    let front = Config::read(root, cities.first().context("a file in cities/")?)?.region.front_city;
+    cities.sort_by_key(|city| (*city != front, city.clone()));
+    let wanted: Vec<String> = std::env::args().skip(1).collect();
+    for city in if wanted.is_empty() { &cities } else { &wanted } {
+        println!("{city}");
+        build(root, city)?;
+    }
+    let maps = root.join("app/public/map");
+    let built = cities.iter().filter(|city| maps.join(city).join("about.json").exists());
+    let listed: Vec<_> = built
+        .map(|city| {
+            let about: serde_json::Value = serde_json::from_slice(&fs::read(maps.join(city).join("about.json"))?)?;
+            Ok(json!({ "id": city, "name": about["city"] }))
+        })
+        .collect::<Result<_>>()?;
+    Ok(fs::write(maps.join("cities.json"), json!(listed).to_string())?)
+}
+
+fn build(root: &Path, city: &str) -> Result<()> {
+    let config = Config::read(root, city)?;
+    let (data, out) = (root.join("data"), root.join("app/public/map").join(city));
     fs::create_dir_all(&data)?;
     fs::create_dir_all(&out)?;
 
     let bbox = config.padded_bbox();
-    let streets = data.join(config.data.streets_url.rsplit('/').next().context("streets_url")?);
-    download(&config.data.streets_url, &streets)?;
+    let streets = data.join(config.city.streets_url.rsplit('/').next().context("streets_url")?);
+    download(&config.city.streets_url, &streets)?;
     for (lat, lon) in heights::tiles_for(bbox) {
         let (band, tile) = heights::tile_name(lat, lon);
         let url = config.data.heights_url.replace("{band}", &band).replace("{tile}", &tile);
@@ -68,14 +91,15 @@ fn main() -> Result<()> {
     shapes.extend(homes.into_iter().flat_map(|h| [h.dot, h.outline]));
     let layers = ["dots", "homes", "streets"].map(|id| json!({ "id": id, "fields": {} }));
     let layers = json!({ "vector_layers": layers });
-    let count = tiles::write(&out.join("walk.pmtiles"), &shapes, config.region.bbox, layers.to_string())?;
+    let count = tiles::write(&out.join("walk.pmtiles"), &shapes, config.city.bbox, layers.to_string())?;
     done(&format!("wrote {count} tiles with {} shapes", shapes.len()));
 
     let about = json!({
-        "region": config.region.name, "bbox": config.region.bbox,
+        "city": config.city.name, "bbox": config.city.bbox,
         "longestRoundTrip": config.walking.longest_round_trip,
         "destinations": config.destinations, "classes": config.classes,
-        "areas": areas, "skyline": skyline(&files, &config),
+        "areas": areas, "start": start(&extract, &config),
+        "relief": relief(&files, &config, &out.join("relief.gz"))?,
     });
     fs::write(out.join("about.json"), about.to_string())?;
     fs::write(out.join("search.json"), search(&graph, &extract, &config).to_string())?;
@@ -135,7 +159,7 @@ fn pieces(
         let middle = nodes[nodes.len() / 2];
         // Streets cut off from the city are drawn without a score.
         let score = scores[middle as usize];
-        if !graph.points[middle as usize].inside(config.region.bbox) {
+        if !graph.points[middle as usize].inside(config.city.bbox) {
             continue;
         }
         let street = &graph.streets[*street as usize];
@@ -198,6 +222,9 @@ fn explain(score: Score, trips: &[Option<Trip>], extract: &Extract, config: &Con
 struct Home {
     at: Point,
     hardness: f32,
+    /// The metres climbed on the hilliest everyday trip, and what the app needs to draw the walk home from there.
+    climb: f32,
+    walk: serde_json::Value,
     /// Stands for the house while the map is too small to show its outline.
     dot: Shape,
     outline: Shape,
@@ -213,7 +240,7 @@ fn homes(
     routes: &Routes,
     config: &Config,
 ) -> Vec<Home> {
-    let inside = extract.buildings.par_iter().filter(|b| b.centre.inside(config.region.bbox));
+    let inside = extract.buildings.par_iter().filter(|b| b.centre.inside(config.city.bbox));
     inside
         .filter_map(|building| {
             let (node, metres) = near.nearest(building.centre)?;
@@ -224,10 +251,14 @@ fn homes(
                 .map(|t| t.map(|t| t.longer(&config.walking, metres, climb, config.homes.path_surface)))
                 .collect();
             let score = score(&trips, config);
+            let (climbed, kind) = hilliest(&trips, extract, config).unzip();
+            let door_up = ("door_up".into(), Value::Whole(climb.round() as i64));
+            let from: Vec<_> = kind.map(|kind| ("from".into(), Value::Whole(kind as i64))).into_iter().collect();
             let mut values = explain(score, &trips, extract, config);
             values.push(("node".into(), routes.id(node)));
             values.push(("door_metres".into(), Value::Whole(metres.round() as i64)));
-            values.push(("door_up".into(), Value::Whole(climb.round() as i64)));
+            values.push(door_up.clone());
+            values.extend(from.clone());
             if let Some(address) = &building.address {
                 values.push(("name".into(), Value::Text(address.clone())));
             }
@@ -236,12 +267,14 @@ fn homes(
             Some(Home {
                 at: building.centre,
                 hardness: score.hardness,
+                climb: climbed.unwrap_or(0.0),
+                walk: json!({ "node": routes.number(node), "up": climb.round(), "from": kind }),
                 dot: Shape {
                     layer: "dots",
                     zooms: 10..=13,
                     geometry: GeomType::Point,
                     points: vec![building.centre],
-                    values: vec![hardness(score.hardness), ("r".into(), Value::Whole(radius.round() as i64))],
+                    values: [vec![hardness(score.hardness), ("r".into(), Value::Whole(radius.round() as i64)), door_up], from].concat(),
                 },
                 outline: Shape { layer: "homes", zooms: 14..=14, geometry: GeomType::Polygon, points, values },
             })
@@ -249,47 +282,91 @@ fn homes(
         .collect()
 }
 
-/// The share of homes in each class around the middle of a neighbourhood, the easiest neighbourhood first.
+/// The everyday trip with the most climbing, and the kind of place where its walk starts: for a bus ride, the stop.
+fn hilliest(trips: &[Option<Trip>], extract: &Extract, config: &Config) -> Option<(f32, usize)> {
+    let everyday = trips.iter().enumerate().filter(|(kind, _)| config.destinations[*kind].everyday.is_some());
+    let (kind, trip) = everyday.filter_map(|(kind, t)| Some((kind, (*t)?))).max_by(|a, b| a.1.climb().total_cmp(&b.1.climb()))?;
+    Some((trip.climb(), if trip.either { kind } else { extract.places[trip.place as usize].destination }))
+}
+
+/// The share of homes in each class.
+fn shares(hardness: &[f32], config: &Config) -> Vec<f32> {
+    let mut shares = vec![0.0; config.classes.len()];
+    for h in hardness {
+        shares[*h as usize] += 1.0 / hardness.len() as f32;
+    }
+    shares
+}
+
+/// The middle of each neighbourhood to compare: those the city's file names, or else the ones with the most places to go.
+fn chosen_areas<'a>(extract: &'a Extract, config: &Config) -> Vec<(&'a String, Point)> {
+    let region = &config.region;
+    let inside = extract.districts.iter().filter(|d| d.at.inside(config.city.bbox));
+    if let Some(names) = &config.city.areas {
+        return names.iter().filter_map(|name| inside.clone().find(|d| d.name == *name)).map(|d| (&d.name, d.at)).collect();
+    }
+    let places = |at: Point| extract.places.iter().filter(|p| p.at.metres_to(at) <= region.area_reach_m).count();
+    let mut busy: Vec<_> = inside.filter(|d| region.area_kinds.contains(&d.kind)).map(|d| (places(d.at), d)).collect();
+    busy.retain(|(places, _)| *places >= region.area_places);
+    busy.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    let mut chosen: Vec<(&String, Point)> = Vec::new();
+    for (_, d) in busy {
+        if !chosen.iter().any(|(name, at)| **name == d.name || at.metres_to(d.at) < region.area_reach_m) {
+            chosen.push((&d.name, d.at));
+        }
+    }
+    chosen.truncate(region.areas);
+    chosen
+}
+
+/// The chosen neighbourhoods, the easiest first, each with a home that is typical for it.
 fn areas(homes: &[Home], extract: &Extract, config: &Config) -> Vec<serde_json::Value> {
-    let mut areas: Vec<_> = config
-        .region
-        .areas
-        .iter()
-        .filter_map(|name| {
-            let middles: Vec<Point> = extract.districts.iter().filter(|(n, _)| n == name).map(|(_, at)| *at).collect();
-            let near = homes.iter().filter(|h| middles.iter().any(|m| m.metres_to(h.at) <= config.region.area_reach_m));
-            let near: Vec<f32> = near.map(|h| h.hardness).collect();
-            let mut shares = vec![0.0; config.classes.len()];
-            for hardness in &near {
-                shares[*hardness as usize] += 1.0 / near.len() as f32;
-            }
-            let at = middles.first()?;
-            Some((near.iter().sum::<f32>() / near.len() as f32, json!({ "name": name, "at": [at.lon, at.lat], "shares": shares })))
+    let mut areas: Vec<_> = chosen_areas(extract, config)
+        .into_iter()
+        .filter_map(|(name, at)| {
+            let mut near: Vec<&Home> = homes.iter().filter(|h| h.at.metres_to(at) <= config.region.area_reach_m).collect();
+            near.sort_by(|a, b| a.climb.total_cmp(&b.climb));
+            let typical = near.get(near.len() / 2)?;
+            let hardness: Vec<f32> = near.iter().map(|h| h.hardness).collect();
+            let home = json!({ "at": [typical.at.lon, typical.at.lat], "level": typical.hardness as usize, "walk": typical.walk });
+            let about = json!({ "name": name, "at": [at.lon, at.lat], "shares": shares(&hardness, config), "home": home });
+            Some((hardness.iter().sum::<f32>() / hardness.len() as f32, about))
         })
         .collect();
     areas.sort_by(|a, b| a.0.total_cmp(&b.0));
     areas.into_iter().map(|(_, area)| area).collect()
 }
 
-/// Heights along the cross-section of the city, and where its named points stand on it, from 0 to 1.
-fn skyline(files: &heights::HeightFiles, config: &Config) -> serde_json::Value {
-    const SAMPLES: usize = 160;
-    let points: Vec<Point> = config.region.skyline.iter().map(|l| Point { lon: l.at[0], lat: l.at[1] }).collect();
-    let mut along = vec![0.0];
-    for pair in points.windows(2) {
-        along.push(along[along.len() - 1] + pair[0].metres_to(pair[1]));
-    }
-    let whole = along[along.len() - 1];
-    let heights: Vec<f64> = (0..SAMPLES)
-        .map(|i| {
-            let metres = whole * i as f64 / (SAMPLES - 1) as f64;
-            let leg = along.windows(2).position(|a| metres <= a[1]).unwrap_or(points.len() - 2);
-            let share = (metres - along[leg]) / (along[leg + 1] - along[leg]);
-            files.around(points[leg].towards(points[leg + 1], share), config.heights.smooth_over_m).round()
-        })
+/// The box around the middle of the city, between the places furthest out on each side once the outer ones are left out.
+fn start(extract: &Extract, config: &Config) -> [f64; 4] {
+    let inside: Vec<Point> = extract.places.iter().map(|p| p.at).filter(|at| at.inside(config.city.bbox)).collect();
+    let between = |pick: fn(&Point) -> f64| {
+        let mut all: Vec<f64> = inside.iter().map(pick).collect();
+        all.sort_by(f64::total_cmp);
+        let cut = ((1.0 - config.region.start_share) / 2.0 * all.len() as f64) as usize;
+        (all[cut], all[all.len() - 1 - cut])
+    };
+    let ((w, e), (s, n)) = (between(|p| p.lon), between(|p| p.lat));
+    [w, s, e, n]
+}
+
+/// Writes the heights of the ground on a regular grid, and says how it lies. Rows run from north to south. Each number
+/// is the difference from the one before it in half metres (`i16`, little-endian), which packs well.
+fn relief(files: &heights::HeightFiles, config: &Config, path: &Path) -> Result<serde_json::Value> {
+    let [w, s, e, n] = config.padded_bbox();
+    let lat = config.region.relief_m / geo::METRES_PER_DEGREE;
+    let lon = lat / ((s + n) / 2.0).to_radians().cos();
+    let (columns, rows) = (((e - w) / lon) as usize, ((n - s) / lat) as usize);
+    let heights: Vec<i16> = (0..rows * columns)
+        .into_par_iter()
+        .map(|i| Point { lat: n - (i / columns) as f64 * lat, lon: w + (i % columns) as f64 * lon })
+        .map(|at| (files.around(at, config.region.relief_m) * 2.0).round() as i16)
         .collect();
-    let names: Vec<_> = config.region.skyline.iter().zip(&along).filter_map(|(l, m)| Some(json!([l.name.as_ref()?, m / whole]))).collect();
-    json!({ "metres": whole.round(), "heights": heights, "names": names })
+    let steps = heights.iter().scan(0, |before, &h| Some(h - std::mem::replace(before, h)));
+    let mut out = flate2::write::GzEncoder::new(fs::File::create(path)?, flate2::Compression::best());
+    out.write_all(&steps.flat_map(i16::to_le_bytes).collect::<Vec<u8>>())?;
+    out.finish()?;
+    Ok(json!({ "from": [w, n], "step": [lon, lat], "columns": columns, "rows": rows }))
 }
 
 /// How many pieces of a street carry each set of its names.
@@ -344,7 +421,7 @@ fn search(graph: &Graph, extract: &Extract, config: &Config) -> serde_json::Valu
     for Piece { street, nodes, .. } in &graph.pieces {
         let street = &graph.streets[*street as usize];
         let middle = graph.points[nodes[nodes.len() / 2] as usize];
-        if let Some(sign) = street.sign.as_ref().or(street.names.first()).filter(|_| middle.inside(config.region.bbox)) {
+        if let Some(sign) = street.sign.as_ref().or(street.names.first()).filter(|_| middle.inside(config.city.bbox)) {
             let (spellings, points) = streets.entry(sign).or_default();
             *spellings.entry(street.names.as_slice()).or_default() += 1;
             points.push(middle);
@@ -373,7 +450,7 @@ fn search(graph: &Graph, extract: &Extract, config: &Config) -> serde_json::Valu
         }
     }
     let mut elsewhere: HashMap<&String, Vec<(&String, Point)>> = HashMap::new();
-    for house in extract.addresses.iter().filter(|a| a.at.inside(config.region.bbox)) {
+    for house in extract.addresses.iter().filter(|a| a.at.inside(config.city.bbox)) {
         let closest = by_name
             .get(&house.street)
             .into_iter()
@@ -402,14 +479,14 @@ fn search(graph: &Graph, extract: &Extract, config: &Config) -> serde_json::Valu
     for entry in &entries {
         *shared.entry(&entry.names[0]).or_default() += 1;
     }
-    let district = |at: Point| extract.districts.iter().min_by(|a, b| a.1.metres_to(at).total_cmp(&b.1.metres_to(at)));
+    let district = |at: Point| extract.districts.iter().min_by(|a, b| a.at.metres_to(at).total_cmp(&b.at.metres_to(at)));
     let round = |v: f64| (v * 1e5).round() / 1e5;
     entries
         .iter()
         .map(|e| {
             let at = e.at();
             let houses: Vec<_> = e.houses.iter().map(|(n, p)| (n, round(p.lon), round(p.lat))).collect();
-            let near = district(at).filter(|_| shared[&e.names[0]] > 1).map(|(name, _)| name);
+            let near = district(at).filter(|_| shared[&e.names[0]] > 1).map(|d| &d.name);
             json!([e.names, round(at.lon), round(at.lat), houses, near])
         })
         .collect()
@@ -418,7 +495,7 @@ fn search(graph: &Graph, extract: &Extract, config: &Config) -> serde_json::Valu
 fn summary(graph: &Graph, scores: &[Option<Score>], config: &Config) {
     let mut metres = vec![0.0; config.classes.len()];
     for e in &graph.edges {
-        if let Some(score) = scores[e.from as usize].filter(|_| graph.points[e.from as usize].inside(config.region.bbox)) {
+        if let Some(score) = scores[e.from as usize].filter(|_| graph.points[e.from as usize].inside(config.city.bbox)) {
             metres[score.hardness as usize] += e.metres;
         }
     }

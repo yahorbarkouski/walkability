@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, path::Path};
 
 #[derive(Deserialize)]
 pub struct Config {
+    pub city: City,
     pub region: Region,
     pub data: Data,
     pub walking: Walking,
@@ -20,26 +21,28 @@ pub struct Config {
 }
 
 #[derive(Deserialize)]
-pub struct Region {
+pub struct City {
     pub name: String,
     pub bbox: [f64; 4],
-    pub margin_m: f64,
-    /// A cross-section of the city, drawn on the front page: points from one end to the other, some with a name.
-    pub skyline: Vec<Landmark>,
-    /// Neighbourhoods to compare on the front page, by their name in OpenStreetMap.
-    pub areas: Vec<String>,
-    pub area_reach_m: f64,
+    pub streets_url: String,
+    /// Neighbourhoods to compare, by their name in OpenStreetMap. Left out, the busiest ones are picked.
+    pub areas: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
-pub struct Landmark {
-    pub name: Option<String>,
-    pub at: [f64; 2],
+pub struct Region {
+    pub margin_m: f64,
+    pub front_city: String,
+    pub areas: usize,
+    pub area_kinds: Vec<String>,
+    pub area_places: usize,
+    pub area_reach_m: f64,
+    pub start_share: f64,
+    pub relief_m: f64,
 }
 
 #[derive(Deserialize)]
 pub struct Data {
-    pub streets_url: String,
     pub heights_url: String,
 }
 
@@ -151,9 +154,15 @@ pub struct Class {
 }
 
 impl Config {
-    pub fn read(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        toml::from_str(&text).context("config.toml")
+    /// The rules that all cities share, together with one city.
+    pub fn read(root: &Path, city: &str) -> Result<Self> {
+        let table = |path: &Path| -> Result<toml::Table> {
+            let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+            toml::from_str(&text).with_context(|| path.display().to_string())
+        };
+        let mut all = table(&root.join("config.toml"))?;
+        all.insert("city".into(), table(&root.join("cities").join(format!("{city}.toml")))?.into());
+        all.try_into().with_context(|| format!("config.toml with cities/{city}.toml"))
     }
 
     /// Extra energy for a surface, or `None` when the name is not listed.
@@ -162,7 +171,7 @@ impl Config {
     }
 
     pub fn padded_bbox(&self) -> [f64; 4] {
-        let [w, s, e, n] = self.region.bbox;
+        let [w, s, e, n] = self.city.bbox;
         let lat = self.region.margin_m / crate::geo::METRES_PER_DEGREE;
         let lon = lat / ((s + n) / 2.0).to_radians().cos();
         [w - lon, s - lat, e + lon, n + lat]

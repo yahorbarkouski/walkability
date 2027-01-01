@@ -35,9 +35,13 @@ impl Routes {
     }
 
     /// One number for a point that the app can take apart: column, row and place in the list.
-    pub fn id(&self, node: u32) -> Value {
+    pub fn number(&self, node: u32) -> i64 {
         let (x, y, index) = self.places[node as usize];
-        Value::Whole(((i64::from(x) << ZOOM | i64::from(y)) << 20) | i64::from(index))
+        ((i64::from(x) << ZOOM | i64::from(y)) << 20) | i64::from(index)
+    }
+
+    pub fn id(&self, node: u32) -> Value {
+        Value::Whole(self.number(node))
     }
 
     fn next(&self, node: u32, next: u32) -> u32 {

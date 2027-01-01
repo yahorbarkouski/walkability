@@ -318,7 +318,7 @@ pub mod tests {
     use super::*;
 
     pub fn config() -> Config {
-        Config::read(std::path::Path::new("../config.toml")).unwrap()
+        Config::read(std::path::Path::new(".."), "tbilisi").unwrap()
     }
 
     fn tags(pairs: &[(&str, &str)]) -> Tags {

@@ -1,24 +1,17 @@
-# Every number that shapes the map lives here. Change one, then run `cargo run --release` in engine/.
+# Every number that shapes the maps lives here, the same for all cities. The cities themselves are in cities/.
+# After a change, run `cargo run --release` in engine/.
 
 [region]
-name = "Tbilisi"
-bbox = [44.62, 41.61, 45.02, 41.86] # west, south, east, north
-margin_m = 2500                     # streets this far outside are used for routes but not drawn
-skyline = [ # the cross-section drawn on the front page: longitude, latitude
-  { name = "Mtatsminda", at = [44.7855, 41.6957] },
-  { at = [44.8015, 41.6934] },
-  { name = "Mtkvari", at = [44.8079, 41.6961] },
-  { at = [44.8155, 41.6915] },
-  { name = "Makhata", at = [44.8420, 41.7225] },
-]
-areas = [ # compared on the front page
-  "Chughureti", "Kala", "Sololaki", "Vera", "Avlabari", "Vake", "Saburtalo", "Didube", "Isani", "Ortachala",
-  "Mtatsminda", "Vedzisi", "Bagebi", "Okrokana",
-]
-area_reach_m = 600.0 # homes this close to the middle of a neighbourhood stand for it
+margin_m = 2500                # streets this far outside the city's box are used for routes but not drawn
+front_city = "tbilisi"         # the city that opens when the address names none
+areas = 14                     # most neighbourhoods to compare on the front page, unless the city's file lists them
+area_kinds = ["suburb", "quarter", "neighbourhood"]
+area_places = 15               # shops, cafés, pharmacies and stops a neighbourhood needs to be chosen
+area_reach_m = 600.0           # homes and places this close to the middle of a neighbourhood belong to it
+start_share = 0.8              # the map opens on the middle part of the city that holds this share of its places
+relief_m = 60.0                # distance between the heights that draw the ground in the app
 
 [data]
-streets_url = "https://download.geofabrik.de/europe/georgia-latest.osm.pbf"
 heights_url = "https://elevation-tiles-prod.s3.amazonaws.com/skadi/{band}/{tile}.hgt.gz"
 
 [walking]
