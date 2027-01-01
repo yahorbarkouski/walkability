@@ -4,7 +4,7 @@ Walkability is a 3D map that shows how hard a city is to live in on foot, house 
 
 **[Try it](https://walkability-map.vercel.app)** · **[Run it](#run-it)** with Rust and Node · **[Add your city](#add-your-city)** with a file of three lines
 
-![Tbilisi in 3D turns under the pointer, its houses coloured from teal for easy to red for very hard. Then the pointer picks an orange house on Russian Hill in San Francisco: the panel says Hard, going into the city and back is like climbing 13 floors, and a white dot walks up the street to the house, counting the metres climbed](docs/readme/hero.webp)
+![Tbilisi in 3D turns under the pointer, its houses coloured from teal for easy to red for very hard. Then the pointer picks an orange house on Russian Hill in San Francisco: the panel says Hard, going into the city and back is like climbing 13 floors, and a white dot walks up the street to the house, counting the metres climbed](docs/readme/hero.avif)
 
 It covers eleven cities: [Tbilisi](https://walkability-map.vercel.app), [Batumi](https://walkability-map.vercel.app/batumi), [Kutaisi](https://walkability-map.vercel.app/kutaisi), [Lisbon](https://walkability-map.vercel.app/lisbon), [Porto](https://walkability-map.vercel.app/porto), [San Francisco](https://walkability-map.vercel.app/sanfrancisco), [Istanbul](https://walkability-map.vercel.app/istanbul), [Edinburgh](https://walkability-map.vercel.app/edinburgh), [Seattle](https://walkability-map.vercel.app/seattle), [Sarajevo](https://walkability-map.vercel.app/sarajevo) and [La Paz](https://walkability-map.vercel.app/lapaz).
 
@@ -28,6 +28,7 @@ The minutes are minutes of flat walking, so a steep one counts as several. The c
 - **Watch the walk.** Click a trip, and a dot walks it on the map in the direction that climbs more, counting the metres it has climbed.
 - **Click a street** to see its slope, its surface, whether it has a pavement, and how hard it would be to live on it.
 - **Compare neighbourhoods.** The front page lists up to 14 of them, the easiest first.
+- **Switch cities** by clicking the city's name in the heading. Each city in the list shows how its houses split between the colours.
 - **Show only some colours** by clicking them under the map.
 - **Keep a list** of the places you are choosing between. It stays in your browser.
 - **Share a place.** A link to a house opens the map facing its hill.
@@ -139,6 +140,8 @@ npm run dev
 
 `cargo run --release` without a name builds all eleven cities. It downloads about 560 MB the first time, and then takes about two minutes. They open at `/lisbon`, `/sanfrancisco` and so on.
 
+To put your own copy online, run `npm run build` in `app/` and upload the `app/dist/` folder to any static host. The host has to answer addresses like `/lisbon` with `index.html`, which [`app/vercel.json`](app/vercel.json) already sets for Vercel.
+
 ## Add your city
 
 1. Create a file in `cities/`. Its name becomes the address, so `cities/lisbon.toml` opens at `/lisbon`. This is all of Lisbon's, which is already there:
@@ -150,23 +153,12 @@ npm run dev
    ```
 
    `streets_url` is any OpenStreetMap extract in the `.osm.pbf` format that holds the whole box and 2.5 km around it. [BBBike](https://download.bbbike.org/osm/bbbike/) has single cities, and [Geofabrik](https://download.geofabrik.de/) has countries and regions. To find the box, draw it on [bboxfinder.com](http://bboxfinder.com), which gives the four numbers in this order.
-2. Run `cargo run --release` in `engine/` with the name of your file, as in `cargo run --release lisbon`. It downloads the extract and the heights and builds the city. The app finds it by itself: open its address, or pick it at the top left.
+2. Run `cargo run --release` in `engine/` with the name of your file, as in `cargo run --release lisbon`. It downloads the extract and the heights and builds the city. The app finds it by itself: open its address, or click the city's name in the heading and pick it there.
 3. Read what it prints. It counts the places of each kind. If a city has only a handful of food shops or stops, OpenStreetMap has too little there for a fair map.
 
 The engine picks the neighbourhoods to compare and the part of the map to open on. To choose them yourself, set `areas` and `start`, as [`cities/tbilisi.toml`](cities/tbilisi.toml) does. Then check the city against a few walks you know, since the limits between the colours were set in Tbilisi.
 
 New cities are welcome as pull requests. Send the city's file and name a few walks you checked.
-
-## Put it online
-
-`npm run build` in `app/` writes the finished site to `app/dist/`. Any static host can serve it, as long as it answers every city's address with `index.html`. [`app/vercel.json`](app/vercel.json) does that for Vercel. The maps are built on your computer, so build there and upload the result with the [Vercel CLI](https://vercel.com/docs/cli), which asks for the project the first time:
-
-```bash
-cd app
-vercel pull --environment=production
-vercel build --prod
-vercel deploy --prebuilt --prod
-```
 
 ## License
 
