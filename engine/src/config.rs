@@ -27,6 +27,8 @@ pub struct City {
     pub streets_url: String,
     /// Neighbourhoods to compare, by their name in OpenStreetMap. Left out, the busiest ones are picked.
     pub areas: Option<Vec<String>>,
+    /// The part to show first. Left out, it is the middle part with most of the places.
+    pub start: Option<[f64; 4]>,
 }
 
 #[derive(Deserialize)]

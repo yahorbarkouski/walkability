@@ -21,7 +21,6 @@ const FLOOR_METRES = 3;
 const NOTICED_METRES = 5; // a smaller climb on a trip is called flat
 const CLOSE_ZOOM = 16;
 const AREA_ZOOM = 14.6;
-const START_PADDING = 24;
 
 const streets = loadStreets(file("search.json"));
 const night = matchMedia("(prefers-color-scheme: dark)");
@@ -44,7 +43,7 @@ addProtocol("pmtiles", new Protocol().tile);
 const map = new Map({
   container: "map",
   style: mapStyle(look, own),
-  ...(linked ? { center: fromText(linked), zoom: CLOSE_ZOOM } : { bounds: about.start, fitBoundsOptions: { padding: START_PADDING } }),
+  ...(linked ? { center: fromText(linked), zoom: CLOSE_ZOOM } : { bounds: about.start }),
   maxBounds: [about.bbox[0] - 0.15, about.bbox[1] - 0.1, about.bbox[2] + 0.15, about.bbox[3] + 0.1],
   minZoom: 10.5,
   hash: true,
@@ -257,7 +256,7 @@ function living(p: Properties) {
 const start = () =>
   link(`Back to ${about.city}`, () => {
     go();
-    map.fitBounds(about.start, { padding: START_PADDING, duration: calm.matches ? 0 : 900 });
+    map.fitBounds(about.start, { duration: calm.matches ? 0 : 900 });
   });
 
 let turn = 0;

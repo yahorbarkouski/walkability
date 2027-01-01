@@ -2,18 +2,20 @@
 
 Shows how hard it is to get around on foot, house by house and street by street. It covers Tbilisi, Batumi and Kutaisi, and [another city](#add-a-city) takes a file of three lines.
 
-A house gets the worse of two marks:
+Every house gets one of five colours: easy, fine, tiring, hard or very hard. The worse of two marks decides which:
 
-- **Time**: the average round trip, in minutes of flat walking. Half of it is the trip into the city, half is the nearest food shop, pharmacy, café and stop. Climbs, stairs, rough surfaces and roads without a pavement add minutes.
+- **Time**: the average round trip, in minutes of flat walking. Half of it is the trip into the city, half is the nearest food shop, pharmacy, café and stop, in the shares set in `config.toml`. Climbs, stairs, rough surfaces and roads without a pavement add minutes.
 - **Climb**: the metres climbed on the hilliest everyday trip (into the city, to a food shop or to a stop), there and back.
 
-"Into the city" means walking to a metro or to a spot with at least 20 places to eat and drink within 200 m, or walking to a stop and riding when that is easier. When the two are within 5 minutes of each other, their climbs are mixed, so a near-tie cannot flip a colour. A house also counts the way from the street up to its door.
+"Into the city" means walking to a metro or to a spot with at least 20 places to eat and drink within 200 m, or walking to a stop and riding when that is easier. When walking in and riding in are within 5 minutes of each other, the climb is a mix of both, weighted towards the easier one, so a near-tie cannot flip a colour. A house also counts the way from the street up to its door.
 
-A street is coloured by its own slope, and stairs always get the darkest colour. Clicking a street also shows what living on it would be like.
+A street is coloured by its own slope, and stairs always get the darkest colour. Clicking a street also shows the two marks for a home on it.
 
 The hill at the top of the page is the real ground around a real walk. Somebody walks over it while the metres they climb are counted, and the path behind them takes the colour of its slope. The front page shows one home of each colour in turn, or the house under the pointer. Choosing a house shows the walk between it and any of its everyday places, on the hill and on the map, in the direction that climbs more. Visitors can also compare neighbourhoods, paste a Google Maps link, show only some colours, keep a list of places in their browser, and share a link to a place.
 
 ## Run it
+
+You need Rust and Node. It was built with Rust 1.99.1 and Node 26.5.0.
 
 ```bash
 cd engine && cargo run --release   # downloads about 155 MB the first time, then rebuilds all three cities in seconds
@@ -23,7 +25,7 @@ cd engine && cargo run --release   # downloads about 155 MB the first time, then
 cd app && npm install && npm run dev   # opens on http://localhost:5190
 ```
 
-The three cities then open at `/`, `/batumi` and `/kutaisi`.
+The three cities then open at `/`, `/batumi` and `/kutaisi`. `npm run build` writes the finished site to `app/dist/`.
 
 ## Add a city
 
@@ -36,10 +38,10 @@ The three cities then open at `/`, `/batumi` and `/kutaisi`.
    ```
 
    `streets_url` is any OpenStreetMap extract in the `.osm.pbf` format that holds the whole box and 2.5 km around it. [BBBike](https://download.bbbike.org/osm/bbbike/) has single cities, and [Geofabrik](https://download.geofabrik.de/) has countries and regions.
-2. Run `cargo run --release lisbon` in `engine/`. It downloads the extract and the heights, and builds the city. Without a name it builds all of them.
+2. Run `cargo run --release lisbon` in `engine/`. It downloads the extract and the heights, and builds the city. Without a name it builds all of them. The app finds the new city by itself when you reload the page.
 3. Read what it prints. It counts the places of each kind, and a count near zero means that OpenStreetMap has too little there for a fair map.
 
-The engine picks the neighbourhoods to compare, the homes shown on the front page and the part of the map to open on. To choose the neighbourhoods yourself, list their OpenStreetMap names under `areas`, as `cities/tbilisi.toml` does.
+The engine picks the neighbourhoods to compare, the homes shown on the front page and the part of the map to open on. To choose the neighbourhoods or the opening view yourself, set `areas` and `start`, as `cities/tbilisi.toml` does.
 
 The limits between the colours are the same everywhere and were set in Tbilisi, so check a new city against a few walks you know.
 
@@ -48,7 +50,7 @@ The limits between the colours are the same everywhere and were set in Tbilisi, 
 - `cities/` has one short file per city.
 - `config.toml` holds every number that shapes the maps and is the same for all cities: slope and surface costs, destinations, limits, colours.
 - `engine/` is Rust. It reads OpenStreetMap and height files, works out the trips and writes one folder per city into `app/public/map/`. These files are built, so they are not in the repository.
-- `app/` is TypeScript and MapLibre. It only draws those files, so any static host can serve it, as long as it answers every city's address with `index.html`.
+- `app/` is TypeScript and MapLibre. It needs no server of its own: any static host can serve `app/dist/`, as long as it answers every city's address with `index.html`. The background map under the houses comes from OpenFreeMap.
 
 | Engine file | What it does |
 |---|---|

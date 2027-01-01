@@ -88,7 +88,7 @@ fn build(root: &Path, city: &str) -> Result<()> {
     let homes = homes(&near, &heights, &files, &trips, &extract, &routes, &config);
     done(&format!("scored {} buildings", homes.len()));
     let areas = areas(&homes, &extract, &config);
-    let start = start(&extract, &config);
+    let start = config.city.start.unwrap_or_else(|| start(&extract, &config));
     let examples = examples(&homes, start, &named_streets(&graph, &config), &config);
     shapes.extend(homes.into_iter().flat_map(|h| [h.dot, h.outline]));
     let layers = ["dots", "homes", "streets"].map(|id| json!({ "id": id, "fields": {} }));
@@ -309,12 +309,13 @@ fn shares(hardness: &[f32], config: &Config) -> Vec<f32> {
     shares
 }
 
-/// The middle of each neighbourhood to compare: those the city's file names, or else the ones with the most places to go.
-fn chosen_areas<'a>(extract: &'a Extract, config: &Config) -> Vec<(&'a String, Point)> {
+/// The neighbourhoods to compare: those the city's file names, or else the ones with the most places to go. A name can
+/// have several middles, because OpenStreetMap often marks a neighbourhood more than once.
+fn chosen_areas<'a>(extract: &'a Extract, config: &'a Config) -> Vec<(&'a String, Vec<Point>)> {
     let region = &config.region;
     let inside = extract.districts.iter().filter(|d| d.at.inside(config.city.bbox));
     if let Some(names) = &config.city.areas {
-        return names.iter().filter_map(|name| inside.clone().find(|d| d.name == *name)).map(|d| (&d.name, d.at)).collect();
+        return names.iter().map(|name| (name, inside.clone().filter(|d| d.name == *name).map(|d| d.at).collect())).collect();
     }
     let places = |at: Point| extract.places.iter().filter(|p| p.at.metres_to(at) <= region.area_reach_m).count();
     let mut busy: Vec<_> = inside.filter(|d| region.area_kinds.contains(&d.kind)).map(|d| (places(d.at), d)).collect();
@@ -327,20 +328,21 @@ fn chosen_areas<'a>(extract: &'a Extract, config: &Config) -> Vec<(&'a String, P
         }
     }
     chosen.truncate(region.areas);
-    chosen
+    chosen.into_iter().map(|(name, at)| (name, vec![at])).collect()
 }
 
 /// The chosen neighbourhoods, the easiest first, each with a home that is typical for it.
 fn areas(homes: &[Home], extract: &Extract, config: &Config) -> Vec<serde_json::Value> {
     let mut areas: Vec<_> = chosen_areas(extract, config)
         .into_iter()
-        .filter_map(|(name, at)| {
-            let mut near: Vec<&Home> = homes.iter().filter(|h| h.at.metres_to(at) <= config.region.area_reach_m).collect();
+        .filter_map(|(name, middles)| {
+            let reach = config.region.area_reach_m;
+            let mut near: Vec<&Home> = homes.iter().filter(|h| middles.iter().any(|m| m.metres_to(h.at) <= reach)).collect();
             near.sort_by(|a, b| a.climb.total_cmp(&b.climb));
             let typical = near.get(near.len() / 2)?;
             let hardness: Vec<f32> = near.iter().map(|h| h.hardness).collect();
             let home = json!({ "at": [typical.at.lon, typical.at.lat], "level": typical.hardness as usize, "walk": typical.walk });
-            let about = json!({ "name": name, "at": [at.lon, at.lat], "shares": shares(&hardness, config), "home": home });
+            let about = json!({ "name": name, "at": [middles[0].lon, middles[0].lat], "shares": shares(&hardness, config), "home": home });
             Some((hardness.iter().sum::<f32>() / hardness.len() as f32, about))
         })
         .collect();
