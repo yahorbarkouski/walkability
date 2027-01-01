@@ -21,6 +21,8 @@ You need Rust and Node. It was built with Rust 1.99.1 and Node 26.5.0.
 cd engine && cargo run --release   # downloads about 155 MB the first time, then rebuilds all three cities in seconds
 ```
 
+Then, back in the project folder:
+
 ```bash
 cd app && npm install && npm run dev   # opens on http://localhost:5190
 ```
