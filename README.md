@@ -2,11 +2,11 @@
 
 Walkability is a 3D map that shows how hard a city is to live in on foot, house by house. Teal houses are easy, and red ones are very hard. Pick a house and it tells you what [everyday walks](#what-makes-a-house-hard) from it take: into the city, to a food shop, a park, a café, a stop and a pharmacy, counting hills, stairs, rough roads and missing pavements. Look a place up before you book or rent it.
 
-**[Try it](https://walkability-map.vercel.app)** · **[Run it](#run-it)** with Rust and Node · **[Add your city](#add-your-city)** with a file of three lines
+**[Try it](https://walkability.city)** · **[Run it](#run-it)** with Rust and Node · **[Add your city](#add-your-city)** with a file of three lines
 
 ![Tbilisi in 3D turns under the pointer, its houses coloured from teal for easy to red for very hard. Then the pointer picks an orange house on Russian Hill in San Francisco: the panel says Hard, going into the city and back is like climbing 13 floors, and a white dot walks up the street to the house, counting the metres climbed](docs/readme/hero.avif)
 
-It covers eleven cities: [Tbilisi](https://walkability-map.vercel.app), [Batumi](https://walkability-map.vercel.app/batumi), [Kutaisi](https://walkability-map.vercel.app/kutaisi), [Lisbon](https://walkability-map.vercel.app/lisbon), [Porto](https://walkability-map.vercel.app/porto), [San Francisco](https://walkability-map.vercel.app/sanfrancisco), [Istanbul](https://walkability-map.vercel.app/istanbul), [Edinburgh](https://walkability-map.vercel.app/edinburgh), [Seattle](https://walkability-map.vercel.app/seattle), [Sarajevo](https://walkability-map.vercel.app/sarajevo) and [La Paz](https://walkability-map.vercel.app/lapaz).
+It covers eleven cities: [Tbilisi](https://walkability.city), [Batumi](https://walkability.city/batumi), [Kutaisi](https://walkability.city/kutaisi), [Lisbon](https://walkability.city/lisbon), [Porto](https://walkability.city/porto), [San Francisco](https://walkability.city/sanfrancisco), [Istanbul](https://walkability.city/istanbul), [Edinburgh](https://walkability.city/edinburgh), [Seattle](https://walkability.city/seattle), [Sarajevo](https://walkability.city/sarajevo) and [La Paz](https://walkability.city/lapaz).
 
 ## Look a place up
 
